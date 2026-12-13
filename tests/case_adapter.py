@@ -6,6 +6,7 @@ C case.json 自带外部断言（assign 模式）
 D case.json 不是合法 JSON（当成纯文本，不崩）
 E 空目录（输出空结果，不崩）
 """
+import glob
 import json
 import os
 import shutil
@@ -15,12 +16,22 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 RUN = os.path.join(ROOT, "scripts", "run.py")
-PDF = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(ROOT))),
-                   "..", "..", "..", "..", "..", "Documents", "deepseek-harness",
-                   "default-workspace", "projects", "graphene-pd_ppt169_20261206",
-                   "sources", "nphoton.2010.40.pdf")
-PDF = os.path.normpath(r"C:\Users\36322\Documents\deepseek-harness\default-workspace\projects"
-                       r"\graphene-pd_ppt169_20261206\sources\nphoton.2010.40.pdf")
+
+
+def find_pdf():
+    """A 档要的真实双栏 PDF：环境变量 NANOPUB_PDF，或 tests/fixtures/*.pdf。
+
+    仓库不放 PDF（提交包只收文本），找不到就跳过 A 档并写明原因。
+    """
+    cands = [os.environ.get("NANOPUB_PDF") or ""]
+    cands += sorted(glob.glob(os.path.join(HERE, "fixtures", "*.pdf")))
+    for cand in cands:
+        if cand and os.path.exists(cand):
+            return cand
+    return None
+
+
+PDF = find_pdf()
 
 
 def run(argv):
@@ -46,7 +57,7 @@ def main():
     os.makedirs(tmp)
     try:
         # A：PDF
-        if os.path.exists(PDF) and shutil.which("pdftotext"):
+        if PDF and shutil.which("pdftotext"):
             d = os.path.join(tmp, "a")
             os.makedirs(os.path.join(d, "input"))
             shutil.copy(PDF, os.path.join(d, "input", "paper.pdf"))

@@ -1,4 +1,14 @@
-﻿# SUBMISSION
+# SUBMISSION
+
+## 公开仓库（提交的作品链接）
+
+**<https://github.com/shiwu1005/nanopub-evidence-binder>**
+
+- 仓库根目录就是本作品根目录（`SKILL.md`、`RULES.md`、`scripts/`、`tests/`、`schema/` 全部在根下），
+  无需再进子目录；第一行链接同时写在根目录 `GITHUB_URL.txt`。
+- 公开可见、无需登录：2026-12-13 用未登录会话核对过仓库页返回 200（不是私有库）。
+- 许可 MIT；标签 `v1.0` 与本次提交内容一致；完整 git 历史在 `main`。
+- 克隆：`git clone https://github.com/shiwu1005/nanopub-evidence-binder.git`
 
 ## 好任务：断言级的证据绑定，而不是又一份摘要
 
@@ -74,7 +84,8 @@ ICLR 模板 12 个章节标题全部正确（含同号加粗、只能靠行前�
 下自动切到 assign 模式；坏 JSON 与空目录都只记 `warnings` 并产出可读结果，不报错退出。
 
 交付物：`SKILL.md`、`RULES.md`（规则、阈值、失效模式）、`schema/record.schema.json`、
-五个脚本（切分、检索、判定、输入适配、运行）、`tests/` 下三个自检脚本、示例案例。
+`scripts/` 下 11 个脚本（切分、检索、判定、输入适配、单位、字体、表格、内置 PDF 兜底、提问回填、运行入口、阈值校准）
+加一份对象族词表 `lexicon.json`、`tests/` 下 16 个自检脚本与 7 组标注（72 条）、示例案例。
 
 ## 好效果：三篇论文 24 条断言
 
@@ -109,7 +120,11 @@ ICLR 模板 12 个章节标题全部正确（含同号加粗、只能靠行前�
 对象替换首版只有 0.17，加入对照词典后提到 0.72，剩余漏检是替换到词典未收录的对象上。
 
 **重复性**：同一输入连跑 3 次，`result.json` 去掉时间戳后的内容哈希一致
-（extract 案例 `5fddd1277c5fdb8b`，PDF+外部断言案例 `d12ae9d6b6eebc80`，`tests/repeatability.py` 可复现）。
+（`extract-arxiv` 案例 `5fddd1277c5fdb8b`；PDF+外部断言案例 `assign-pdf-builtin` `d12ae9d6b6eebc80`，
+Windows 10 / Python 3.10、无 poppler、走内置解析器，2026-12-13 复跑确认；有 poppler 时案例名为
+`assign-pdf`，哈希不同，报告里按 case 名区分）。两个案例都要一份论文 PDF，仓库里不放 PDF
+（提交包只收文本），用 `NANOPUB_PDF=<路径>` 或把 PDF 放进 `tests/fixtures/` 即可复现；
+缺 PDF 或缺 poppler 时该案例跳过并在报告的 `skipped` 里写明原因。
 本技能不调用模型，没有随机项，这是设计结果，不是调出来的。
 
 **尚未完成、不能声称的**：与基础 Agent 的同案例对照（平台会做）、三个官方固定案例上的运行、
@@ -122,7 +137,7 @@ ICLR 模板 12 个章节标题全部正确（含同号加粗、只能靠行前�
 python scripts/run.py --input /input --out /app/output
 ```
 
-示意输出（取自同批运行的 `EXAMPLE-report.md`，非平台运行结果）：
+示意输出（**示例**，取自同批本地运行的 `report.md`，非平台运行结果；同样的表已放进 `README.md`）：
 
 ```json
 {"papers": 1, "claims": 8, "elapsed_s": 0.3}
@@ -142,5 +157,13 @@ python scripts/run.py --input /input --out /app/output
 
 1. 表格列对齐：数字窗口能取到表格行，但窗口里没有列名，`96 layers` 这类断言最高只能到弱支持；
 2. 主语绑定：断言的主语与引文列举的对象不同时（SOI 作为另一类平台）判不出冲突；
-3. 官方固定案例上的实跑：输入适配已就绪，仍未在平台给的 3 个案例上跑过；
-4. GitHub 公开仓库与 `GITHUB_URL.txt`（本题属阅读线，附加 5 分）——需要账号操作，见交付说明。
+3. 官方固定案例上的实跑：输入适配已就绪，仍未在平台给的 3 个案例上跑过（本地只用模拟的 `case.json` 验过契约）。
+4. 公开仓库已建并推送（见文首链接与 `GITHUB_URL.txt`）；仓库内 50 个文本文件，与提交包一致。
+
+## 打包前自检（给复核的人）
+
+```bash
+python tests/run_all.py      # 16/16
+rm -f tests/evaluation.json tests/mutation.json   # 自检产物，已 gitignore，勿随包提交
+find . -type f -not -path './.git/*' -not -path '*/__pycache__/*' | wc -l   # 应为 50
+```
