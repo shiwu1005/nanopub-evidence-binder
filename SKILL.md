@@ -40,6 +40,12 @@ PDF 走系统 `pdftotext -enc UTF-8`（**不要加 `-layout`**）：默认模式
 "...occurs at a ments, a focused laser beam..." 这类跨栏拼接。没有 `pdftotext` 时不崩，
 把原因写进 `result.json` 的 `warnings`，继续处理其余文件。
 
+抽取层可以指定：`NANOPUB_PDF_LAYER=auto`（默认，poppler → 内置解析 → 报错）、`poppler`
+（只允许 poppler，缺了直接报错）、`builtin`（跳过 poppler，强制内置解析）。
+实际用了哪一层写在 `paper.meta.text_extractor` 里——两层的输出不同，引用结果时要连层一起说。
+内置解析器**不是万能的**：对部分 PDF（如 Nature Photonics 那份）解出的字符只有 52% 是字母，
+会被质量门判为不可用并报 `text_unavailable`，而不是产出满屏乱码。
+
 **中英文都支持**：句子切分认 `.!?` 与 `。！？；`；中文的断言最短长度按 20 字、不套用英文的短词比例过滤，
 谓词表与数值同现判断另有一套中文规则（见 `RULES.md` §5.12）。
 

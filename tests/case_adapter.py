@@ -16,6 +16,8 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 RUN = os.path.join(ROOT, "scripts", "run.py")
+sys.path.insert(0, os.path.join(ROOT, "scripts"))
+import caseio                                      # noqa: E402  "这台机器有没有 poppler"只问它
 
 
 def find_pdf():
@@ -57,7 +59,7 @@ def main():
     os.makedirs(tmp)
     try:
         # A：PDF
-        if PDF and shutil.which("pdftotext"):
+        if PDF and caseio._find_poppler("pdftotext"):
             d = os.path.join(tmp, "a")
             os.makedirs(os.path.join(d, "input"))
             shutil.copy(PDF, os.path.join(d, "input", "paper.pdf"))

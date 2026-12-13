@@ -91,25 +91,35 @@ def read_docx(path):
 
 
 def read_text_with_source(path, layout=False):
-    """PDF 走三层：pdftotext → 内置解析 → 明确报错。返回值第二项说明用了哪一层。"""
+    """PDF 走三层：pdftotext → 内置解析 → 明确报错。返回值第二项说明用了哪一层。
+
+    `NANOPUB_PDF_LAYER=builtin` 可强制走内置解析器（用来复跑"没有 poppler"的场景，
+    也让两层能被分别测量）；`auto`（默认）逐层降级，`poppler` 只允许 poppler。
+    """
     ext = os.path.splitext(path)[1].lower()
     if ext == ".docx":
         return read_docx(path), "docx"
     if ext != ".pdf":
         with open(path, "r", encoding="utf-8", errors="replace") as fh:
             return fh.read(), "text"
-    try:
-        return pdftotext(path, layout=layout), "pdftotext"
-    except RuntimeError as first:
+    want = (os.environ.get("NANOPUB_PDF_LAYER") or "auto").strip().lower()
+    first = RuntimeError("pdftotext disabled by NANOPUB_PDF_LAYER=builtin")
+    if want != "builtin":
         try:
-            import pdffallback
-            text, stats = pdffallback.extract(path)
-        except Exception as e:                        # 兜底自身出错也不能挡住报错
-            raise RuntimeError("%s; builtin extractor crashed: %s" % (first, e))
-        if text:
-            return text, "builtin(%d chars, %s streams)" % (len(text), stats.get("text_streams"))
-        raise RuntimeError("%s; builtin extractor unusable (%s)"
-                           % (first, stats.get("reason") or "unknown"))
+            return pdftotext(path, layout=layout), "pdftotext"
+        except RuntimeError as exc:
+            first = exc
+            if want == "poppler":
+                raise
+    try:
+        import pdffallback
+        text, stats = pdffallback.extract(path)
+    except Exception as e:                        # 兜底自身出错也不能挡住报错
+        raise RuntimeError("%s; builtin extractor crashed: %s" % (first, e))
+    if text:
+        return text, "builtin(%d chars, %s streams)" % (len(text), stats.get("text_streams"))
+    raise RuntimeError("%s; builtin extractor unusable (%s)"
+                       % (first, stats.get("reason") or "unknown"))
 
 
 def read_text_any(path, layout=False):

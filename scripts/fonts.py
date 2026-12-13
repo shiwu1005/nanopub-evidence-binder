@@ -195,6 +195,25 @@ def _text_title(text, key, n_lines=1):
 
 NOISE_HEAD = re.compile(r"[\[\]{}%/=*†‡]|^\W*$")
 
+# 首页字号最大的行不一定是标题：arXiv 的投递戳（`[cs.CL]`、`20 Oct 2023`）、
+# 期刊页眉/接受状态行都常常比标题还大或同号。这些行按"版式垃圾"剔除。
+TITLE_BOILER = re.compile(
+    r"^\[?[a-z]{2,6}\.[A-Z]{2,4}\]?$"                      # arXiv 分类戳：[cs.CL] / [stat.ML]
+    r"|^(?:arXiv:\S*(?:\s+\S+)*|\d{1,2}\s+\w{3}\s+\d{4})$"  # 投递戳与纯日期行
+    r"|^(?:preprint|under review|accepted|published|received|revised|"
+    r"proceedings|conference on|workshop on|volume|vol\.)\b",
+    re.I)
+
+
+def title_noise(line_text):
+    """标题候选里的版式垃圾：分类戳、日期、状态行、只有括号符号的行。"""
+    t = str(line_text or "").strip()
+    if not t or TITLE_BOILER.match(t):
+        return True
+    if t.startswith("[") and t.endswith("]"):
+        return True
+    return not any(c.isalpha() for c in t)
+
 
 def plausible_outline(line):
     """outline 里也会混进图轴标签（`MAE F [eV/A]`）、公式标号。带括号/斜杠/符号的直接剔除。"""
@@ -238,6 +257,8 @@ def page1_title(pdf, page=1, max_words=40, text=None):
         if len(line_text) < 6 or len(line_text.split()) > max_words:
             continue
         if re.search(r"arxiv|doi|http|@|\u00a9", line_text, re.I):
+            continue
+        if title_noise(line_text):                  # 分类戳/日期/状态行，不是标题
             continue
         scored.append((statistics.median(z["h"] for z in ws), y, line_text))
     if not scored:

@@ -726,12 +726,26 @@ def figure_pointer(text):
 CITE_LIKE = re.compile(r"(?:et\s+al\.|Journal|Proceedings|Conference|arXiv:\d{4}\.\d{4,5}|"
                        r"\b(?:19|20)\d{2}\b[^.]*\.)\s*$", re.I)
 
+# 以会议/期刊名开头的条目，本身已经足够像参考文献。此前这类句子会漏过去：
+# "In Proceedings of the ... Performance Computing ... SC 2016." 里的 Performance/Computing
+# 被 FINITE（找谓语）误当成动词，于是"像引文"这一条被判否，整句进了断言集。
+STRONG_CITE = re.compile(
+    r"^(?:in\s+)?(?:proceedings|advances\s+in|journal|transactions|conference|workshop|"
+    r"arxiv\s+preprint|preprint\s+arxiv|ieee|acm|springer|neurips|nips|icml|iclr|aaai|emnlp|acl)\b",
+    re.I)
+
+# 附录里常有"数据样本"版式（`SUBREDDIT: …`、`TITLE: …`），整句是全大写字段名加冒号。
+# 这类行不是论文的断言，抽出来只会污染下游。
+SAMPLE_LABEL = re.compile(r"^\s*[A-Z][A-Z0-9 _\-]{2,30}:")
+
 
 def looks_citation(text):
     """整句像参考文献条目：以年份/期刊/会议结尾，且没有谓语动词。"""
     t = str(text or "").strip()
     if not t or len(t) > 220:
         return False
+    if STRONG_CITE.match(t):
+        return True
     if not CITE_LIKE.search(t):
         return False
     return not FINITE.search(t)
@@ -800,7 +814,7 @@ def extract_claims(units, max_claims=20, min_score=0.4):
     cands = []
     for u in units:
         for sent in split_sentences(u["text"]):
-            if not is_claim_like(sent) or looks_citation(sent):
+            if not is_claim_like(sent) or looks_citation(sent) or SAMPLE_LABEL.match(sent):
                 continue
             clauses = split_compound(sent)
             for k, s in enumerate(clauses):

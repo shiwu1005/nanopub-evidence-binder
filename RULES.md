@@ -802,6 +802,10 @@ type/required/properties/items/enum/minimum/pattern 的校验器（不依赖 jso
 | 公式与表格碎片被当成断言 | 版面抽取把公式拆成多行 | 已在候选过滤中拦截，仍漏时降低 `symbol ratio` 阈值 |
 | 编号引用被当作数字证据 | 引用格式不是 `[n]` | 扩展 `CITE` 正则 |
 | 无分页符文本 | 输入是纯文本而非 PDF | 锚点为 block，不写页码 |
+| 首页 arXiv 分类戳被当成标题 | PDF 首页最大字号的行是投递戳（`[cs.CL]`、`20 Oct 2023`） | 已修：标题候选剔除分类戳/日期/状态行（`fonts.title_noise`），两篇新 PDF 复跑标题正确 |
+| 会议/期刊条目漏进断言集 | `In Proceedings of … Performance Computing … SC 2016.` 里 `Performance`/`Computing` 被谓语检测误判为动词，于是"像引文"判否 | 已修：`claims.STRONG_CITE` 遇到会议/期刊名开头的句子直接判引文 |
+| 附录内嵌数据样本被抽成断言 | 附录里贴了评估用提示词（`SUBREDDIT: …`、示例段落） | 部分修：全大写字段名开头的行已过滤；散文式示例文本仍会进来（DPO 12 条剩 3~4 条），根因是该 PDF 的附录标题没被识别，附录 span 全归到 `Discussion` |
+| 内置 PDF 解析器不是万能的 | 容器没有 poppler，退回内置解析器时，某些 PDF 解出的字符 52% 不是字母 | 已接受：`pdffallback` 的质量门判 `usable=False` 并写 `text_unavailable`，不静默产出空结果。MACE PDF 上内置层可用（67,646 字符、5 条判定一致），Nature Photonics 那份不可用 |
 
 ## 7. 阈值覆盖
 
@@ -811,3 +815,20 @@ python scripts/calibrate.py --text paper.txt --gold tests/gold-attention.jsonl
 ```
 
 标定脚本只用于排除明显错误阈值；样本量小，报告里的 acc/precision 不可当作评测成绩。
+
+## 8. 抽取层的选择与复现（2026-12-13 补）
+
+```
+NANOPUB_PDF_LAYER=auto      默认：pdftotext → 内置解析 → 报错
+NANOPUB_PDF_LAYER=poppler   只允许 poppler，缺了直接报错（用来确认"这次跑的不是内置层"）
+NANOPUB_PDF_LAYER=builtin   跳过 poppler，强制内置解析（用来复跑"没有 poppler"的环境）
+```
+
+`result.json` 的 `paper.meta.text_extractor` 写明实际用了哪一层；`tests/repeatability.py`
+的报告里也带 `extractor` 字段。**两层的结果哈希不同**，引用哈希时必须同时说清是哪一层，
+否则换个环境就变成一句无法核对的话。
+
+poppler 的查找顺序（`caseio._find_poppler`）：PATH → 同名环境变量 → 运行时自带的 poppler
+（如 `%LOCALAPPDATA%\com.bohrium.runtime\...\poppler\Library\bin\pdftotext.exe`）。
+注意 `shutil.which("pdftotext")` 找不到不等于机器上没有 poppler——本机就是这种情况，
+用 `shutil.which` 判断会把内置层当成默认路径，得出错误的哈希归属。

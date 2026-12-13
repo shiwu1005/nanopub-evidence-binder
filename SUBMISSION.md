@@ -120,11 +120,12 @@ ICLR 模板 12 个章节标题全部正确（含同号加粗、只能靠行前�
 对象替换首版只有 0.17，加入对照词典后提到 0.72，剩余漏检是替换到词典未收录的对象上。
 
 **重复性**：同一输入连跑 3 次，`result.json` 去掉时间戳后的内容哈希一致
-（`extract-arxiv` 案例 `5fddd1277c5fdb8b`；PDF+外部断言案例 `assign-pdf-builtin` `d12ae9d6b6eebc80`，
-Windows 10 / Python 3.10、无 poppler、走内置解析器，2026-12-13 复跑确认；有 poppler 时案例名为
-`assign-pdf`，哈希不同，报告里按 case 名区分）。两个案例都要一份论文 PDF，仓库里不放 PDF
-（提交包只收文本），用 `NANOPUB_PDF=<路径>` 或把 PDF 放进 `tests/fixtures/` 即可复现；
-缺 PDF 或缺 poppler 时该案例跳过并在报告的 `skipped` 里写明原因。
+（`extract-arxiv` 案例 `5fddd1277c5fdb8b`；PDF + 外部断言案例 `assign-pdf` `d12ae9d6b6eebc80`，
+Windows 10 / Python 3.10 / poppler 抽取，2026-12-13 复跑确认）。
+两条案例都要一份论文 PDF（仓库不放 PDF：提交包只收文本），用 `NANOPUB_PDF=<路径>` 或把 PDF
+放进 `tests/fixtures/` 即可复现；缺 PDF 时该案例跳过，原因写进输出。
+**报告里带 `extractor` 字段说明实际用了哪一层**——poppler 与内置解析器（`NANOPUB_PDF_LAYER=builtin`）
+的哈希不同，引用哈希时必须连层一起说。
 本技能不调用模型，没有随机项，这是设计结果，不是调出来的。
 
 **尚未完成、不能声称的**：与基础 Agent 的同案例对照（平台会做）、三个官方固定案例上的运行、
