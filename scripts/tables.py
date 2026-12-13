@@ -13,6 +13,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import claims as claimmod
+import segments
 import fonts
 
 
@@ -253,9 +254,7 @@ def refine(records, pdf, max_pages=20, cache=None):
                             continue
                         hit_any = True
                         c.setdefault("checks", {})["table_match"] = "%s=%s(%s)" % (lab, num, kind)
-                        c["status"] = "weak_support"
-                        c["reason"] = "table_%s_row:%s=%s" % (kind, lab, num)
-                        c["review_needed"] = True
+                        _degrade(c, "table_%s_row:%s=%s" % (kind, lab, num))
                         if c.get("evidence"):
                             c["evidence"][0]["table_row"] = row_text
                             c["evidence"][0]["page"] = c["evidence"][0].get("page") or page
@@ -280,9 +279,7 @@ def refine(records, pdf, max_pages=20, cache=None):
                             if not kind:
                                 continue
                             c.setdefault("checks", {})["table_match"] = "%s=%s(%s)" % (lab, num, kind)
-                            c["status"] = "weak_support"
-                            c["reason"] = "table_%s_row:%s=%s(page %d+)" % (kind, lab, num, start)
-                            c["review_needed"] = True
+                            _degrade(c, "table_%s_row:%s=%s(page %d+)" % (kind, lab, num, start))
                             if c.get("evidence"):
                                 c["evidence"][0]["table_row"] = row_text
                             hits += 1
@@ -295,12 +292,43 @@ def refine(records, pdf, max_pages=20, cache=None):
     return hits
 
 
-CAP = re.compile(r"^\s*(?:Fig(?:ure)?s?\.?|图|Table|表)\s*S?\d+")
+def _degrade(c, reason):
+    """降级为弱支持时同步收 confidence：否则会出现 weak_support 带 0.85 置信度的记录。
+
+    置信度刻度（RULES §3）：supported 0.80–0.95、weak_support 0.40–0.55。
+    只改 status 不改 confidence，会让下游按置信度排序时把"弱支持"排在"支持"前面。
+    """
+    c["status"] = "weak_support"
+    c["reason"] = reason
+    c["review_needed"] = True
+    try:
+        conf = float(c.get("confidence") or 0.0)
+    except (TypeError, ValueError):
+        conf = 0.0
+    c["confidence"] = round(min(conf, 0.55) if conf else 0.5, 2)
 
 
 def is_caption(text):
-    """这一行是不是图注/表注。"""
-    return bool(CAP.match(str(text or "")))
+    """这一行是不是图注/表注。
+
+    判据用 `segments.is_caption`（编号后面必须有冒号/句点/破折号）。
+    原来的宽松版 `^Figure \\d+` 会把正文里"Figure 4 compares the performance of …"这种
+    句子也当图注，于是引文是正文却被打上"证据是图注"→ 强支持被压成弱支持。
+    """
+    return segments.is_caption(text)
+
+
+def _caption_only(quote, span_text):
+    """证据真的是图注：引文以图注标记开头，或者这段 span 本身就是一条短图注。
+
+    span 常常是"图注 + 紧接的正文"（1–3 句聚在一起），那种情况下正文句子是合法证据，
+    不能因为 span 以 `Figure N:` 开头就整段封顶。
+    """
+    if is_caption(quote):
+        return True
+    if not is_caption(span_text):
+        return False
+    return len(str(span_text or "")) <= 160
 
 
 def caption_cap(record, spans):
@@ -315,13 +343,11 @@ def caption_cap(record, spans):
         ev = (c.get("evidence") or [{}])[0]
         quote = ev.get("quote") or ""
         sp = idx.get(ev.get("span_id")) or {}
-        if not (is_caption(quote) or is_caption(sp.get("text"))):
+        if not _caption_only(quote, sp.get("text")):
             continue
         c.setdefault("checks", {})["caption_evidence"] = True
         if c.get("status") == "supported":
-            c["status"] = "weak_support"
-            c["reason"] = "evidence_is_figure_caption"
-            c["review_needed"] = True
+            _degrade(c, "evidence_is_figure_caption")
             c["explain"] = (c.get("explain") or [])[:-1] + [
                 "证据句是图注（描述图，不是正文陈述）",
                 "=> weak_support（evidence_is_figure_caption）"]

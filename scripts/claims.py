@@ -13,6 +13,7 @@ import json
 import os
 import re
 
+import segments
 import units
 
 SENT = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9(“\"])|(?<=[。！？；])")
@@ -110,6 +111,33 @@ SCI_RE = re.compile(r"(\d+(?:\.\d+)?)\s*[×x]\s*10\s*\^?\s*([+-]?\d+)")
 THOU_RE = re.compile(r"(?<=\d),(?=\d{3}\b)")
 
 
+MONTHS = ("January|February|March|April|May|June|July|August|September|October|November|December|"
+          "Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec")
+MONTH_RE = re.compile(r"\b(?:%s)\b" % MONTHS, re.I)
+
+
+def is_date_like_year(text, match):
+    """`October 6, 2023`、`2023-05`、`05/2023` 里的年份不是测量值。
+
+    不整体排除年份：断言里 "released in 2023" 仍要能核对。只在日期上下文里排除，
+    否则一条带日期的断言会凭空多出一个"证据里没有的 2023"，被判成分句错配。
+    """
+    try:
+        value = float(match.group(0).replace(",", ""))
+    except ValueError:
+        return False
+    if not value.is_integer() or not (1900 <= value <= 2099):
+        return False
+    t = str(text)
+    left = t[max(0, match.start() - 30):match.start()]
+    right = t[match.end():match.end() + 30]
+    if MONTH_RE.search(left) or MONTH_RE.search(right[:16]):
+        return True
+    if re.search(r"\d[/.-]$", left) or re.match(r"[/.-]\d", right):
+        return True
+    return False
+
+
 def num_norm(text):
     """只为取数字用：2.5×10^4 → 25000，1,000 → 1000。引文本身保持原样。"""
     def sci(m):
@@ -149,6 +177,8 @@ def salient_numbers(text):
             continue
         tail = t[m.end():m.end() + 8]
         scaled = bool(SCALE.match(tail))
+        if is_date_like_year(t, m):           # 日期里的年份不算测量值
+            continue
         # 小整数（12 GHz、5 V、3 dB、96 layers 之外的小值）带单位时同样是测量值，
         # 不带单位才当噪声（"2 layers" 这类序数/计数）
         unit_after = bool(re.match(r"\s?(?:%s)(?![A-Za-z])" % units.UNIT_ALT, tail, re.I))
@@ -511,8 +541,10 @@ def annotate(text):
             if um:
                 end += um.end()
                 break
-        marks.append({"type": "quantity", "text": t[start:end].strip(),
-                      "start": start, "end": end})
+        piece = t[start:end]
+        piece = piece.rstrip()                 # 单位正则可能吞掉尾随空格，end 要跟着收回
+        marks.append({"type": "quantity", "text": piece,
+                      "start": start, "end": start + len(piece)})
     for m in ENT.finditer(t):
         marks.append({"type": "entity", "text": m.group(0), "start": m.start(), "end": m.end()})
     low = t.lower()
@@ -813,8 +845,17 @@ def split_compound(sentence):
 def extract_claims(units, max_claims=20, min_score=0.4):
     cands = []
     for u in units:
+        # 这几类"单元"是给检索用的取景窗，不是句子：表格数字窗口、无标点块切窗、
+        # 以及文献区之后的附录/数据样本。从它们抽"断言"只会得到表格行和示例文本。
+        if u.get("back_matter") or u.get("table_window") or u.get("chunk_window"):
+            continue
+        unit_caption = segments.is_caption(u["text"])
         for sent in split_sentences(u["text"]):
             if not is_claim_like(sent) or looks_citation(sent) or SAMPLE_LABEL.match(sent):
+                continue
+            if unit_caption or segments.is_caption(sent) or segments.has_numeric_run(sent):
+                continue
+            if segments.looks_like_toc(sent):
                 continue
             clauses = split_compound(sent)
             for k, s in enumerate(clauses):
@@ -825,12 +866,18 @@ def extract_claims(units, max_claims=20, min_score=0.4):
                               "clause_index": k, "clause_count": len(clauses),
                               "priority": sc + (0.05 if len(clauses) > 1 else 0.0)})
     cands.sort(key=lambda c: -c["priority"])
-    seen, out = set(), []
+    seen, out, seen_tok = set(), [], []
     for c in cands:
         key = re.sub(r"\W+", "", c["text"].lower())[:80]
         if key in seen:
             continue
+        # 近重复：同一结论换个说法的两行（"best open 13B model" / "previous best 13B model"）
+        # 逐字 key 挡不住，用词集合 Jaccard ≥ 0.85 收掉，避免同一断言占两个位置。
+        toks = set(re.findall(r"[a-z0-9]+", c["text"].lower()))
+        if toks and any(len(toks & prev) / len(toks | prev) >= 0.85 for prev in seen_tok):
+            continue
         seen.add(key)
+        seen_tok.append(toks)
         out.append(c)
         if len(out) >= max_claims:
             break

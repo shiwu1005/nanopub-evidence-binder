@@ -160,15 +160,15 @@ python scripts/run.py --input /input --out /app/output
 ## 判定与阈值
 
 规则、阈值、标定方法与已知失效模式见 [RULES.md](./RULES.md)；
-文献里各类形态与内容类型（69 条）的覆盖状态见 [COVERAGE.md](./COVERAGE.md)。
-默认 `tau_high=0.38`、`tau_low=0.20`、`lex_min=0.40`，可在命令行覆盖。
+文献里各类形态与内容类型（72+ 条）的覆盖状态见 [COVERAGE.md](./COVERAGE.md)。
+默认 `tau_high=0.38`、`tau_low=0.20`、`lex_min=0.40`，三者都可在命令行覆盖（`--tau-high`、`--tau-low`、`--lex-min`）。
 
 ## 自检与评估
 
 ```bash
 python tests/smoke.py         # 结构不变量：锚点、状态词表、四段式字段
-python tests/evaluate.py      # 三篇论文 24 条人工断言的混淆矩阵
-python tests/case_adapter.py  # 输入的四种进入方式：PDF / 无 case.json / 外部断言 / 坏 JSON / 空目录
+python tests/evaluate.py      # 七组 72 条人工断言的混淆矩阵
+python tests/case_adapter.py  # 输入的五种进入方式：PDF / 无 case.json / 外部断言 / 坏 JSON / 空目录
 python tests/cjk.py           # 中文输入：句切、断言抽取、单位与数值判定
 python tests/case_multi.py    # 多论文案例：独立结果、按论文的断言、nanopub @id 不重复
 python tests/degenerate.py    # 空文件、无标点长文、纯数字、二进制垃圾

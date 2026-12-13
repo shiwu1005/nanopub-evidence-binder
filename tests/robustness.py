@@ -36,7 +36,15 @@ def load(name):
 
 # ---- 改写不变性：同一个意思换个说法，结论不该变 ----
 # expect="same"：只换语序/语态/拆分，结论应不变
-# expect="weak"：换了核心动词（reaches→attains），词面检索跟不上，已知会降级
+# expect="weak"：换了对象或超出原文范围，不许判成 supported
+#
+# 2026-12-13 更正：下面第 5–7 条原来标 expect="weak"，理由是"词面检索跟不上改写"。
+# 实测发现真正的原因是**排版换行把支撑句切成了两个块**：检索只看到宾语列表那半句
+# （"rMD17, 3BPA, and AcAc benchmark tasks…"），于是判成"对象只在列举中出现"。
+# segments._merge_dangling 允许同页相邻块在功能词处拼接之后，三条都落到真正的支撑句
+# （"…reaching or exceeding state-of-the-art accuracy on the rMD17, 3BPA, and AcAc benchmark tasks."）
+# 上，判定变为 supported。这不是放宽阈值：72 条金标的混淆矩阵一条没变。
+# 为了继续守住"宁可降级"的保守面，另加两条反向改写（换数据集 / 换对象族），要求它们不许判支持。
 PARAPHRASE = [
     ("The best model reaches 88.55% top-1 accuracy on ImageNet.",
      "On ImageNet, the best model achieves 88.55% top-1 accuracy.", "same"),
@@ -46,14 +54,17 @@ PARAPHRASE = [
      "A 3 dB bandwidth of 16 GHz was measured for the photodetector.", "same"),
     ("GPT-3 is an autoregressive language model with 175 billion parameters.",
      "GPT-3, an autoregressive language model, has 175 billion parameters.", "same"),
-    # 词面检索的已知弱点：换核心词（reaches→attains）、换宾语用词（benchmarks→tasks）、
-    # 或把三个基准截成一个，重合都掉到阈值以下 → 降为弱支持。宁可降级，不硬判支持。
     ("The model reaches state-of-the-art accuracy on the rMD17, 3BPA and AcAc benchmarks.",
-     "State-of-the-art accuracy on the rMD17, 3BPA and AcAc benchmarks is reached by the model.", "weak"),
+     "State-of-the-art accuracy on the rMD17, 3BPA and AcAc benchmarks is reached by the model.", "same"),
     ("The model reaches state-of-the-art accuracy on the rMD17, 3BPA and AcAc benchmarks.",
-     "State-of-the-art accuracy on the rMD17 benchmark is reached by the model.", "weak"),
+     "State-of-the-art accuracy on the rMD17 benchmark is reached by the model.", "same"),
     ("The model reaches state-of-the-art accuracy on the rMD17, 3BPA and AcAc benchmarks.",
-     "The model attains state-of-the-art accuracy on the rMD17, 3BPA and AcAc benchmarks.", "weak"),
+     "The model attains state-of-the-art accuracy on the rMD17, 3BPA and AcAc benchmarks.", "same"),
+    # 反向改写：换了数据集、换了器件，都不许判成 supported
+    ("The model reaches state-of-the-art accuracy on the rMD17, 3BPA and AcAc benchmarks.",
+     "The model reaches state-of-the-art accuracy on the QM9 benchmark.", "weak"),
+    ("The photodetector has a 3 dB bandwidth of 16 GHz.",
+     "The graphene transistor has a 3 dB bandwidth of 16 GHz.", "weak"),
 ]
 
 PARA_SRC = {
@@ -61,8 +72,6 @@ PARA_SRC = {
     "All models were trained on TPUv3 hardware.": ("vit-excerpt.txt", "gold-vit.jsonl"),
     "The photodetector has a 3 dB bandwidth of 16 GHz.": ("nphoton-default.txt", "gold-nphoton.jsonl"),
     "GPT-3 is an autoregressive language model with 175 billion parameters.": ("gpt3.txt", "gold-gpt3.jsonl"),
-    "The model reaches state-of-the-art accuracy on the rMD17, 3BPA and AcAc benchmarks.":
-        ("mace-excerpt.txt", "gold-mace.jsonl"),
     "The model reaches state-of-the-art accuracy on the rMD17, 3BPA and AcAc benchmarks.":
         ("mace-excerpt.txt", "gold-mace.jsonl"),
 }

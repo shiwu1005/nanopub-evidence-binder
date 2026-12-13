@@ -140,9 +140,103 @@ def main():
     if ok:
         fails.append("noise accepted as text: %s" % why)
 
+    fails += _back_matter_and_noise_tests()
+
     os.remove(tmp)
     print(json.dumps({"ok": not fails, "failures": fails}, ensure_ascii=False, indent=2))
     return 0 if not fails else 1
+
+
+def _back_matter_and_noise_tests():
+    """文献区/附录的纯文本识别，以及抽取端对图注、目录、表格行的过滤。
+
+    这几条是为两篇没参与开发的 arXiv PDF（Mistral 7B、DPO）补的回归：
+    原来附录里的数据集样本、图注、目录行都会被抽成"断言"。
+    """
+    import claims as claimmod
+
+    fails = []
+    body = ("We show that the model reaches 88.55% top-1 accuracy on ImageNet with 12 layers. "
+            "The detector works at room temperature and keeps a bandwidth of 16 GHz. ") * 20
+    refs = "References\n" + "\n".join(
+        "Author%d, B. Title of paper number %d. In Proceedings of the Conference, 20%02d." % (i, i, 10 + i)
+        for i in range(8))
+    appendix = ("Author Contributions\nAll authors contributed to the experiments.\n"
+                "Appendix\n" + "The Civil Rights Movement was a series of social movements in the 1950s. " * 6)
+    doc = body + "\n" + refs + "\n" + appendix
+
+    hit = segments.find_references(doc)
+    if not hit:
+        fails.append("find_references missed a plain References section")
+    else:
+        if hit["cites"] < 5:
+            fails.append("find_references counted %d entries, want >=5" % hit["cites"])
+        cut, info = segments.cut_references_text(doc)
+        if "In Proceedings of the Conference" in cut:
+            fails.append("text-layer cut left reference entries behind")
+        if "Civil Rights" not in cut:
+            fails.append("text-layer cut dropped the appendix")
+        if not info or info["appendix_chars"] < 200:
+            fails.append("cut info wrong: %s" % info)
+        fp = segments.appendix_fingerprint(doc)
+        if fp != "authorcontributions":
+            fails.append("appendix fingerprint wrong: %r" % (fp,))
+        blocks = segments.segment(cut)
+        moved = segments.mark_back_matter(blocks, fp)
+        if moved < 1:
+            fails.append("back matter not marked (moved=%d)" % moved)
+        marked = [b for b in blocks if b.get("back_matter")]
+        if marked and "All authors" not in " ".join(b["text"] for b in marked):
+            fails.append("back matter started at the wrong block")
+
+    # 分页符数量不能在切文献区时丢失（页码是硬契约）
+    paged = "intro text.\n\f" + "body text for page two. " * 40 + "\n\fReferences\n" + \
+            "\n".join("Author%d, B. Paper %d. In Proceedings, 20%02d." % (i, i, 10 + i) for i in range(6)) + \
+            "\n\fAppendix\n" + "appendix text. " * 40
+    cut2, info2 = segments.cut_references_text(paged)
+    if info2 and cut2.count("\f") != paged.count("\f"):
+        fails.append("page markers changed by cut: %d -> %d" % (paged.count("\f"), cut2.count("\f")))
+
+    # 抽取端：每条过滤都要"关掉就漏"——所以同时给正例（不关就抽得到）与反例（关掉会漏）。
+    good = "We show that the model reaches 88.55% top-1 accuracy on ImageNet."
+    caption_block = ("Figure 4: Best of N baseline for N = {1, 4, 16, 64, 128}. "
+                     "Performance plateaus after roughly 64-128 samples.")
+    inner = "Performance plateaus after roughly 64-128 samples."
+    numrun = "The win rate was 47 27 13 across the three prompts that we compared in this study of ours."
+    soft = "The win rate was 47%, 27% and 13% across the three prompts that we compared in this study of ours."
+    toc = ("39 7 Related Work 39 8 Conclusion 40 A Details of Common Crawl Filtering "
+           "43 B Details of Model Training Used for All Runs")
+    appendix = "The Civil Rights Movement was a series of social movements in the 1950s."
+
+    def run(spans):
+        return [c["text"] for c in claimmod.extract_claims(spans, max_claims=10)]
+
+    def span(text, **kw):
+        row = {"id": "b1-s01", "text": text, "section": "Experiments"}
+        row.update(kw)
+        return [row]
+
+    if not any("88.55" in t for t in run(span(good))):
+        fails.append("real claim dropped by the new filters")
+    # 图注整块不抽，但同一句在正文里照抽
+    if any("Performance plateaus" in t for t in run(span(caption_block))):
+        fails.append("caption block still extracted: %s" % run(span(caption_block)))
+    if not any("Performance plateaus" in t for t in run(span(inner))):
+        fails.append("control failed: the same sentence outside a caption is not extracted")
+    # 连续数字（表格行指纹）不抽，写成百分比就照抽
+    if any("47 27 13" in t for t in run(span(numrun))):
+        fails.append("table-row style claim still extracted")
+    if not any("47%" in t for t in run(span(soft))):
+        fails.append("control failed: percent numbers were filtered as a table row")
+    # 目录行不抽
+    if any("Related Work" in t for t in run(span(toc))):
+        fails.append("table-of-contents line still extracted")
+    # 附录块不抽，去掉 back_matter 标记后照抽（证明标记本身是那条闸）
+    if any("Civil Rights" in t for t in run(span(appendix, back_matter=True))):
+        fails.append("appendix block still extracted")
+    if not any("Civil Rights" in t for t in run(span(appendix))):
+        fails.append("control failed: appendix text is not extracted even without the flag")
+    return fails
 
 
 if __name__ == "__main__":

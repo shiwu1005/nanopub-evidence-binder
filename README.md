@@ -1,7 +1,6 @@
 # nanopub-evidence-binder
 
-公开仓库：<https://github.com/shiwu1005/nanopub-evidence-binder>（MIT 许可，标签 `v1.1` 为当前版本，
-`v1.0` 为首发；无需登录即可浏览与克隆：
+公开仓库：<https://github.com/shiwu1005/nanopub-evidence-binder>（MIT 许可，标签 `v1.2` 为当前版本，`v1.0`/`v1.1` 为前两版；无需登录即可浏览与克隆：
 `git clone https://github.com/shiwu1005/nanopub-evidence-binder.git`）
 
 把论文结论拆成可判真假的断言，为每条断言绑定最小证据片段与锚点，导出可机器读取的
@@ -11,7 +10,7 @@ Nanopublication 四段式。面向"读论文时无法核验哪一句有原文支
 - 两种模式：`extract`（从论文自身抽断言）与 `assign`（校验外部断言）
 - 判定：数字、单位、型号、比较方向、否定极性五类检查，状态词表见 `RULES.md`
 - 不调用模型、无随机项：同一输入三次运行结果逐字节一致
-- 中英文都支持；单篇论文（686 句组）处理约 1 秒
+- 中英文都支持；单篇论文（GPT-3 全文 753 个单元）处理约 1 秒
 
 ## 快速开始
 
@@ -31,7 +30,7 @@ python scripts/run.py --corpus papers/ --claims claims.txt --out out/   # 一批
 
 ```bash
 python tests/smoke.py          # 结构不变量
-python tests/evaluate.py       # 三篇论文 24 条人工断言的混淆矩阵
+python tests/evaluate.py       # 七组 72 条人工断言的混淆矩阵
 python tests/case_adapter.py   # 五种输入进入方式
 python tests/repeatability.py  # 同一输入三次运行的一致性
 python tests/cjk.py            # 中文输入
@@ -47,9 +46,10 @@ python tests/run_all.py        # 一次跑完全部自检
 ```
 
 需要 PDF 的两档（`case_adapter` 的 A 档、`repeatability` 的 PDF 案例）用 `NANOPUB_PDF=<路径>`
-或把 PDF 放进 `tests/fixtures/` 启用；仓库不含 PDF（提交包只收文本文件），缺 PDF 时自动跳过
-并把原因写进输出的 `skipped` 里，不伪装成通过。没有 `pdftotext` 时自动落到内置解析器，
-`result.json` 的 `extractor` 字段会写明用的是哪一层。
+或把 PDF 放进 `tests/fixtures/` 启用，任何一篇论文 PDF 都行——A 档校验的是"抽到的 DOI/年份/作者
+确实出现在正文里"，不写死某一篇。仓库不含 PDF（提交包只收文本文件），缺 PDF 时自动跳过并把原因
+写进输出的 `skipped` 里，不伪装成通过。没有 `pdftotext` 时自动落到内置解析器，
+`result.json` 的 `papers[].paper.meta.text_extractor` 字段会写明用的是哪一层。
 
 ## 目录
 
@@ -67,7 +67,7 @@ python tests/run_all.py        # 一次跑完全部自检
 | `scripts/tables.py` | 表格行绑定（保守） |
 | `scripts/caseio.py` | 输入适配与来源元数据 |
 | `scripts/run.py` | 运行入口与导出 |
-| `tests/` | 自检脚本、标注数据、示例输出 |
+| `tests/` | 16 个自检脚本、7 组标注（72 条）、5 份论文文本夹具 |
 
 ## 示例输出（**示例**，取自同批本地运行，不是平台正式案例结果）
 
@@ -75,16 +75,16 @@ python tests/run_all.py        # 一次跑完全部自检
 
 | # | 状态 | 置信 | 关键标注 | 断言 | 证据 |
 |---|---|---|---|---|---|
-| c001 | supported | 0.94 | 10 Gbit/s | The graphene photodetector is used in a 10 Gbit/s optical data link. | b0014-s03 |
+| c001 | supported | 0.94 | 10 Gbit/s | The graphene photodetector is used in a 10 Gbit/s optical data link. | b0017-s03 |
 | c002 | supported | 0.92 | 6.1 mA/W、1.55 μm | A maximum external responsivity of 6.1 mA/W is achieved at a wavelength of 1.55 μm. | b0002-s03 |
-| c004 | supported | 0.91 | 3 dB、16 GHz | The photodetector has a 3 dB bandwidth of 16 GHz. | b0013-s03 |
+| c004 | supported | 0.91 | 3 dB、16 GHz | The photodetector has a 3 dB bandwidth of 16 GHz. | b0016-s03 |
 | c005 | unit_mismatch | 0.70 | 6.1 A/W | The detector achieves an external responsivity of 6.1 A/W. | b0002-s07 |
-| c006 | numeric_mismatch | 0.70 | 60 GHz | The device operates at a bandwidth of 60 GHz. | b0013-s03 |
+| c006 | numeric_mismatch | 0.70 | 60 GHz | The device operates at a bandwidth of 60 GHz. | b0016-s03 |
 | c007 | weak_support | 0.45 | - | The photodetector is based on a silicon-on-insulator waveguide. | b0002-s02 |
 
 （上表摘自 nphoton 案例 8 条中的 6 条；状态计数
 `{"supported": 4, "unit_mismatch": 1, "numeric_mismatch": 2, "weak_support": 1}`，
-需人工复核 4/8。完整报告字段与 `result.json` 一一对应。）
+需人工复核 5/8。完整报告字段与 `result.json` 一一对应。）
 
 ## 已知限制
 

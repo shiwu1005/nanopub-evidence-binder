@@ -100,7 +100,7 @@ def read_text_with_source(path, layout=False):
     if ext == ".docx":
         return read_docx(path), "docx"
     if ext != ".pdf":
-        with open(path, "r", encoding="utf-8", errors="replace") as fh:
+        with open(path, "r", encoding="utf-8-sig", errors="replace") as fh:
             return fh.read(), "text"
     want = (os.environ.get("NANOPUB_PDF_LAYER") or "auto").strip().lower()
     first = RuntimeError("pdftotext disabled by NANOPUB_PDF_LAYER=builtin")
@@ -128,7 +128,7 @@ def read_text_any(path, layout=False):
         return read_docx(path)
     if ext == ".pdf":
         return pdftotext(path, layout=layout)
-    with open(path, "r", encoding="utf-8", errors="replace") as fh:
+    with open(path, "r", encoding="utf-8-sig", errors="replace") as fh:
         return fh.read()
 
 

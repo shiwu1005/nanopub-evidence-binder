@@ -16,7 +16,7 @@ SENT = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9(“\"])|(?<=[。！？；])")
 
 
 def load_text(path):
-    with open(path, "r", encoding="utf-8", errors="replace") as fh:
+    with open(path, "r", encoding="utf-8-sig", errors="replace") as fh:
         return fh.read()
 
 
@@ -57,7 +57,7 @@ def strip_references(text, min_run=6, tail_fraction=0.45):
         raw = lines[i].strip()
         if not raw:
             continue
-        if CITE_LINE.search(raw):
+        if REF_ITEM.search(raw):
             run += 1
             start = i
             continue
@@ -212,6 +212,183 @@ def split_sentences(text):
     return out
 
 
+# ---------------------------------------------------------------- 后置内容与版式特征
+# 两个非正文信号：
+#   1) 图注/表注（`Figure 4: …`、`Table 2: …`）——它们是解释，不是论文的断言；
+#   2) 文献区之后的附录/作者贡献（贴数据集样本、附录表格），那里的句子常是"示例"而非结论。
+# 抽取时都要跳过；但检索证据不跳过（附录里可能真有支撑），两者用不同开关。
+
+CAPTION_RE = re.compile(r"^\s*(?:Fig(?:ure)?s?\.?|\u56fe|Table|\u8868|Algorithm|Listing|Scheme)"
+                        r"\s*S?\d+\s*[:.|\u2014-]", re.I)
+
+REF_HEAD = re.compile(r"^\s*(?:(?:\d+|[IVX]+)\.?\s+)?(?:references|bibliography|literature\s+cited)\s*$",
+                      re.I)
+
+# 单条文献的判据。比 CITE_LINE 宽：NeurIPS/ICLR 的文献条目常写成
+# "Author A, Author B. Title. In Conference, 2023." —— 没有括号年份、也没有 et al.，
+# 只有末尾一个年份。只用来在一个已确认的 References 标题之后数条目，不会误伤正文。
+REF_ITEM = re.compile(r"(?<![\w])(?:19|20)\d{2}[a-z]?(?=[\s.,;)]|$)|arxiv:|doi:|"
+                      r"\bvol\.\s*\d|\bpp?\.\s*\d|\bet\s+al\.|https?://|^[A-Z][A-Za-z\-]+,\s+[A-Z]\.",
+                      re.I)
+
+
+def is_caption(text):
+    """图注/表注：`Figure 3: …`、`Table 2 Sample …`。"""
+    return bool(CAPTION_RE.match(str(text or "")))
+
+
+def has_numeric_run(text, run=3):
+    """连续 `run` 个纯数字 token：表格行与图轴刻度的指纹，正文里几乎不会出现。
+
+    `47 27 13`、`300 600 900` 是典型；`88.55%`、`3 dB` 这类带单位的不会连续成串。
+    """
+    streak = 0
+    for tok in str(text or "").split():
+        if NUMTOK.match(tok) and not re.search(r"[A-Za-z]", tok):
+            streak += 1
+            if streak >= run:
+                return True
+        else:
+            streak = 0
+    return False
+
+
+TOC_DOTS = re.compile(r"\.{4,}\s*\d+")
+
+
+def looks_like_toc(text, min_nums=4, max_gap=3, loose_gap=12):
+    """目录行：`39 7 Related Work 39 8 Conclusion 40 A Details …` 或 `Introduction .... 3`。
+
+    这类行在 pdf 抽出来的文本里会连成一整句（没有句号），当成断言抽出来毫无意义。
+    两个判据：数字挨得极近（页码+章节号连排），或以数字开头且通篇都是"号+标题"节律。
+    后者放宽了间隔（目录里章节标题很长），靠"首 token 就是裸数字"来限制误伤。
+    """
+    raw = str(text or "")
+    toks = raw.split()
+    if not toks:
+        return False
+    if TOC_DOTS.search(raw):
+        return True
+    pos = [i for i, t in enumerate(toks) if re.fullmatch(r"\d{1,4}", t)]
+    if len(pos) < min_nums:
+        return False
+    gaps = sorted(pos[i + 1] - pos[i] for i in range(len(pos) - 1))
+    median = gaps[len(gaps) // 2] if gaps else 0
+    if median <= max_gap:
+        return True
+    return pos[0] == 0 and median <= loose_gap
+
+
+def _flat_text(s):
+    return re.sub(r"[^a-z0-9]+", "", str(s or "").lower())
+
+
+BACK_MATTER_HEAD = re.compile(
+    r"^\s*(?:appendix|appendices|author\s+contributions?|acknowledg|supplementary|"
+    r"detailed\s+derivations?)\b", re.I)
+
+
+def _looks_like_ref_item(line):
+    """一条文献常常跨 2–3 行：首行有年份/期刊，续行是大写开头的标题片段。"""
+    raw = line.strip()
+    if not raw:
+        return True
+    return bool(REF_ITEM.search(raw))
+
+
+def find_references(text, min_run=5, tail_fraction=0.45):
+    """找"独占一行的 References 标题"，并判断文献段在哪里结束。
+
+    结束位置优先取"附录/致谢/作者贡献"这类后置标题；找不到就认为文献区一直到文末。
+    不数引文条目数：条目常被 pdftotext 拆成多行，按行数会让截断位置提前。
+    返回 {"head": 标题起始偏移, "head_line": 行号(1基), "end": 结束偏移, "cites": 命中条数}。
+    """
+    t = str(text or "")
+    if len(t) < 2000:
+        return None
+    lines = t.split("\n")
+    offs, pos = [], 0
+    for line in lines:
+        offs.append(pos)
+        pos += len(line) + 1
+    head = None
+    for i, line in enumerate(lines):
+        if REF_HEAD.match(line) and offs[i] >= len(t) * tail_fraction:
+            head = i
+    if head is None:
+        return None
+    hits, end = 0, None
+    for j in range(head + 1, len(lines)):
+        raw = lines[j].strip()
+        if not raw:
+            continue
+        if BACK_MATTER_HEAD.match(raw):
+            end = offs[j]
+            break
+        if REF_ITEM.search(raw):
+            hits += 1
+    if hits < min_run:
+        return None
+    if end is None or end <= offs[head]:
+        end = len(t)
+    return {"head": offs[head], "head_line": head + 1, "end": end, "cites": hits}
+
+
+def cut_references_text(text):
+    """没有 poppler 时按文本截文献区：保留文献区之后的附录，只删文献条目本身。
+
+    被删区间里的分页符按原数量补回，否则后面的页码会整体前移（页码是硬契约）。
+    """
+    hit = find_references(text)
+    if not hit:
+        return text, None
+    t = str(text)
+    removed = t[hit["head"]:hit["end"]]
+    tail = t[hit["end"]:]
+    return t[:hit["head"]] + "\f" * removed.count("\f") + "\n" + tail, {
+        "start_line": hit["head_line"], "cites": hit["cites"], "appendix_chars": len(tail)}
+
+
+def appendix_fingerprint(text, min_chars=400):
+    """文献区之后若还有附录，取它的首个"像标题的行"当指纹（用于切块后标出后置内容）。"""
+    hit = find_references(text)
+    if not hit:
+        return None
+    tail = str(text)[hit["end"]:]
+    if len(tail.strip()) < min_chars:
+        return None
+    for line in tail.splitlines()[:40]:
+        raw = line.strip()
+        if not raw or len(raw) > 60 or len(raw.split()) > 6:
+            continue
+        if REF_ITEM.search(raw) or raw[:1].isdigit() or not raw[:1].isupper():
+            continue
+        key = _flat_text(raw)[:60]
+        if len(key) >= 8:
+            return key
+    return None
+
+
+def mark_back_matter(blocks, fingerprint, tail_only=0.25):
+    """从指纹命中的块开始，把后面所有块标成 back_matter（附录/作者贡献/数据样本）。
+
+    只在文档后段命中时生效。门槛不能按块数给太高：附录常常比正文还长，
+    文献区被截掉之后附录块会占到全文的一半以上，按 0.5 卡会把真正的附录放过。
+    """
+    if not fingerprint or not blocks:
+        return 0
+    start = None
+    for i, b in enumerate(blocks):
+        if fingerprint and fingerprint in _flat_text(b["text"]):
+            start = i
+            break
+    if start is None or start < len(blocks) * tail_only:
+        return 0
+    for b in blocks[start:]:
+        b["back_matter"] = True
+    return len(blocks) - start
+
+
 def _is_dangling(txt):
     """句子在单词中途被截断：结尾没有句末标点，且最后一个词是小写。"""
     t = txt.rstrip()
@@ -221,14 +398,53 @@ def _is_dangling(txt):
     return bool(last) and last[-1].islower() and last not in ("et", "al", "Fig", "vs", "e.g", "i.e")
 
 
+# 跨块拼接只在"上一块断在功能词上"时做：这说明句子被版面切开了。
+# 断在实词上时多半是段落正常结束（"…state-of-the-art accuracy on the" 这种才是被切开）。
+JOIN_CONNECTORS = frozenset(
+    "the a an of and or to in on at with by for from that which who whom whose is are was were be been "
+    "as than into using used shows show reaches reach achieves achieve attains attain surpassing "
+    "surpass outperforms outperform exceeds exceed compared versus between across through".split())
+
+
+def _ends_with_connector(txt):
+    toks = str(txt or "").rstrip().split()
+    if not toks:
+        return False
+    word = toks[-1].strip(",;:()[]").lower()
+    return word in JOIN_CONNECTORS
+
+
+def _block_num(block_id):
+    m = re.search(r"(\d+)$", str(block_id or ""))
+    return int(m.group(1)) if m else None
+
+
 def _merge_dangling(spans, max_chars=520):
-    """块边界会把句子切断，拼回去再当证据，否则引文缺主语或缺失语。"""
+    """块边界会把句子切断，拼回去再当证据，否则引文缺主语或缺失语。
+
+    拼接条件（保守）：
+      1) 同一块内：和原来一样，句尾悬空就拼；
+      2) 跨块：必须同页、章节相同、块号相邻、且上一块断在功能词上。
+    第 2 条是为"双栏排版把一句话切进两个块"准备的：不拼的话，检索只能看到宾语列表
+    那半句（"rMD17, 3BPA, and AcAc benchmark tasks…"），于是把一条本来成立的断言
+    判成"对象只在列举中出现"。跨页不拼——页码归属会失真。
+    """
     out = []
     for sp in spans:
-        if out and out[-1]["block"] == sp["block"] and _is_dangling(out[-1]["text"]) \
-                and len(out[-1]["text"]) + len(sp["text"]) + 1 <= max_chars:
-            out[-1]["text"] = out[-1]["text"].rstrip() + " " + sp["text"].lstrip()
-            continue
+        if out:
+            prev = out[-1]
+            joined_len = len(prev["text"]) + len(sp["text"]) + 1
+            if joined_len <= max_chars and _is_dangling(prev["text"]):
+                same_block = prev.get("block") == sp.get("block")
+                pnum, snum = _block_num(prev.get("block")), _block_num(sp.get("block"))
+                cross_ok = (not same_block
+                            and prev.get("page") == sp.get("page")
+                            and prev.get("section") == sp.get("section")
+                            and pnum is not None and snum is not None and snum == pnum + 1
+                            and _ends_with_connector(prev["text"]))
+                if same_block or cross_ok:
+                    prev["text"] = prev["text"].rstrip() + " " + sp["text"].lstrip()
+                    continue
         out.append(sp)
     return out
 
@@ -245,14 +461,17 @@ def make_spans(blocks, max_chars=420, max_sent=3):
                 return
             txt = " ".join(cur).strip()
             if len(txt) >= 30:
-                spans.append({
+                span = {
                     "id": "%s-s%02d" % (b["id"], sum(1 for s in spans if s["block"] == b["id"]) + 1),
                     "block": b["id"],
                     "text": txt,
                     "section": b["section"],
                     "page": b["page"],
                     "anchor_kind": b["anchor_kind"],
-                })
+                }
+                if b.get("back_matter"):
+                    span["back_matter"] = True
+                spans.append(span)
             cur = []
         for s in sents:
             if len(s) > max_chars * 2:
@@ -269,9 +488,12 @@ def make_spans(blocks, max_chars=420, max_sent=3):
         for k, txt in enumerate(table_windows(b["text"]), 1):
             if any(txt in s["text"] for s in spans if s["block"] == b["id"]):
                 continue
-            spans.append({"id": "%s-t%02d" % (b["id"], k), "block": b["id"], "text": txt,
-                          "section": b["section"], "page": b["page"],
-                          "anchor_kind": b["anchor_kind"], "table_window": True})
+            span = {"id": "%s-t%02d" % (b["id"], k), "block": b["id"], "text": txt,
+                    "section": b["section"], "page": b["page"],
+                    "anchor_kind": b["anchor_kind"], "table_window": True}
+            if b.get("back_matter"):
+                span["back_matter"] = True
+            spans.append(span)
     # 没有标点的块（抽取失败的段落）按字符窗口切，避免整块被丢弃
     have = {s["block"] for s in spans}
     for b in blocks:
@@ -283,9 +505,12 @@ def make_spans(blocks, max_chars=420, max_sent=3):
             chunk = txt[start:start + size].strip()
             if len(chunk) < 120:
                 continue
-            spans.append({"id": "%s-w%02d" % (b["id"], k), "block": b["id"], "text": chunk,
-                          "section": b["section"], "page": b["page"],
-                          "anchor_kind": b["anchor_kind"], "chunk_window": True})
+            span = {"id": "%s-w%02d" % (b["id"], k), "block": b["id"], "text": chunk,
+                    "section": b["section"], "page": b["page"],
+                    "anchor_kind": b["anchor_kind"], "chunk_window": True}
+            if b.get("back_matter"):
+                span["back_matter"] = True
+            spans.append(span)
     for i, s in enumerate(spans):
         s["order"] = i
         s["chars"] = len(s["text"])

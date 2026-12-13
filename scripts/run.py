@@ -304,10 +304,12 @@ def main():
     ap.add_argument("--answers", help="人工回答文件：把 questions.md 里的问题回答后回填判定")
     ap.add_argument("--tau-high", type=float, default=claimmod.TAUS["high"])
     ap.add_argument("--tau-low", type=float, default=claimmod.TAUS["low"])
+    ap.add_argument("--lex-min", type=float, default=claimmod.TAUS["lex_min"],
+                    help="词面重合下限：低于它降为弱支持（默认 0.40）")
     a = ap.parse_args()
 
     os.makedirs(a.out, exist_ok=True)
-    taus = {"high": a.tau_high, "low": a.tau_low}
+    taus = {"high": a.tau_high, "low": a.tau_low, "lex_min": a.lex_min}
     if a.corpus:
         ext = claimmod.load_claims_file(a.claims) if getattr(a, "claims", None) else None
         summary = run_corpus(a.corpus, a.out, taus, a.max_claims, external=ext)
@@ -386,7 +388,11 @@ def main():
         if si:
             warnings.append("%s refers to supplementary/figure items %d times; "
                             "their content is not parsed" % (job.get("id") or job.get("path") or "paper", si))
+        # 附录指纹要在切文献区之前算：附录位于文献区之后，切掉文献条目不影响它，
+        # 但算的时候必须还能看到 References 标题。
+        bm_fp = segments.appendix_fingerprint(text)
         outline = []
+        cut = None
         if str(job.get("path") or "").lower().endswith(".pdf"):
             try:
                 outline = fonts.confirm(job["path"], text)
@@ -398,6 +404,14 @@ def main():
                     warnings.append("%s: cut references from page %d%s"
                                     % (job.get("id") or "paper", cut["start_page"],
                                        " (appendix kept)" if cut["kept_appendix"] else ""))
+        if cut is None:
+            # 没有确认过的 REFERENCES 标题（同号加粗标题在这份 PDF 上量不出来）时，
+            # 退回纯文本判据：末尾 45% 里独占一行的 References + 其后连续引文段。
+            text, cut = segments.cut_references_text(text)
+            if cut:
+                warnings.append("%s: cut references from line %d, text layer (%d entries)%s"
+                                % (job.get("id") or "paper", cut["start_line"], cut["cites"],
+                                   " (appendix kept)" if cut["appendix_chars"] > 400 else ""))
         warns, quality = caseio.diagnose(text, job.get("path") or "")
         warnings += warns
         meta = caseio.paper_meta(text, job)
@@ -421,6 +435,13 @@ def main():
                  "title": meta["title"] or job.get("title") or "",
                  "meta": meta}
         blocks = segments.segment(text)
+        if bm_fp:
+            # 文献区之后还有附录/作者贡献/数据样本：检索仍可用，抽断言不用。
+            moved = segments.mark_back_matter(blocks, bm_fp)
+            if moved:
+                warnings.append("%s: %d trailing block(s) marked as back matter "
+                                "(appendix/data samples) - not used for claim extraction"
+                                % (paper["id"], moved))
         if outline:
             # 纯文本里没有可靠的章节线索（PDF 标题不是 # 也不是 "1 标题"），用已确认的
             # 标题按块顺序回填，span 的 section 才有意义

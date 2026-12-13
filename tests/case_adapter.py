@@ -70,12 +70,24 @@ def main():
             r = load(os.path.join(d, "out"))
             meta = r["papers"][0]["paper"]["meta"]
             check(r["papers"][0]["stats"]["blocks"] > 10, "A blocks too few", failures)
-            check(bool(meta.get("doi")), "A doi missing", failures)
-            check(bool(meta.get("authors")), "A authors missing", failures)
+            # 不写死某一篇 PDF 的 DOI/年份：NANOPUB_PDF 可以是任何一篇论文。
+            # 改校验"元数据与正文自洽"——抽到的 DOI / 年份必须真的在正文里出现过。
+            text, _how = caseio.read_text_with_source(PDF)
+            if meta.get("doi"):
+                check(meta["doi"].lower() in text.lower().replace("\n", ""),
+                      "A doi not found in text: %s" % meta["doi"], failures)
+            if meta.get("year"):
+                check(str(meta["year"]) in text, "A year not found in text: %s" % meta["year"], failures)
             np_ = json.load(open(os.path.join(d, "out", "nanopubs.jsonld"), encoding="utf-8"))
             cit = np_["papers"][0]["nanopubs"][0]["provenance"]["citation"]
-            check(cit.get("year") == "2010", "A citation year wrong: %s" % cit.get("year"), failures)
-            notes.append("A ok: %s / %s / %s" % (meta.get("doi"), meta.get("year"), len(meta.get("authors") or [])))
+            check((cit.get("year") or "") == (str(meta.get("year")) if meta.get("year") else ""),
+                  "A citation year %r != meta year %r" % (cit.get("year"), meta.get("year")), failures)
+            if meta.get("authors"):
+                first = str(meta["authors"][0]).split()[-1]
+                check(first.lower() in text.lower(), "A first author not found in text: %s" % first,
+                      failures)
+            notes.append("A ok: %s / %s / %s" % (meta.get("doi"), meta.get("year"),
+                                                 len(meta.get("authors") or [])))
         else:
             notes.append("A skipped: pdf or pdftotext unavailable")
 

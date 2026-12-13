@@ -56,6 +56,17 @@ def wilson(k, n, z=1.96):
     return (max(0.0, centre - half), min(1.0, centre + half))
 
 
+def out_dir():
+    """自检产物写系统临时目录：提交包只放技能本体，50 个文件是硬上限。
+
+    NANOPUB_TEST_OUT 可指定目录；否则用 <tmp>/nanopub-tests。
+    """
+    import tempfile
+    d = os.environ.get("NANOPUB_TEST_OUT") or os.path.join(tempfile.gettempdir(), "nanopub-tests")
+    os.makedirs(d, exist_ok=True)
+    return d
+
+
 def main():
     total = [0, 0, 0, 0]
     out = []
@@ -75,7 +86,7 @@ def main():
     print("TOTAL n=%d  tp=%d fp=%d fn=%d tn=%d  precision=%.2f recall=%.2f acc=%.3f" % (
         sum(total), tp, fp, fn, tn, prec, rec, acc))
     print("95%% Wilson: precision [%.2f, %.2f]  recall [%.2f, %.2f]" % (plo, phi, rlo, rhi))
-    with open(os.path.join(HERE, "evaluation.json"), "w", encoding="utf-8") as fh:
+    with open(os.path.join(out_dir(), "evaluation.json"), "w", encoding="utf-8") as fh:
         json.dump({"sets": out, "total": {"n": sum(total), "tp": tp, "fp": fp, "fn": fn, "tn": tn,
                                           "precision": round(prec, 3), "recall": round(rec, 3),
                                           "accuracy": round(acc, 3),

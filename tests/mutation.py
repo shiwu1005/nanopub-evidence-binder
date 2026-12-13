@@ -118,6 +118,17 @@ def evaluate(paper, text):
             "mutations": per}
 
 
+def out_dir():
+    """自检产物写系统临时目录：提交包只放技能本体，50 个文件是硬上限。
+
+    NANOPUB_TEST_OUT 可指定目录；否则用 <tmp>/nanopub-tests。
+    """
+    import tempfile
+    d = os.environ.get("NANOPUB_TEST_OUT") or os.path.join(tempfile.gettempdir(), "nanopub-tests")
+    os.makedirs(d, exist_ok=True)
+    return d
+
+
 def main():
     out = []
     for name, path in PAPERS:
@@ -132,7 +143,7 @@ def main():
     for k, a in agg.items():
         a["rate"] = round(a["caught"] / max(1, a["n"] - a["ambiguous"]), 3)
     print(json.dumps({"papers": out, "overall": agg}, ensure_ascii=False, indent=2))
-    with open(os.path.join(HERE, "mutation.json"), "w", encoding="utf-8") as fh:
+    with open(os.path.join(out_dir(), "mutation.json"), "w", encoding="utf-8") as fh:
         json.dump({"papers": out, "overall": agg}, fh, ensure_ascii=False, indent=2)
 
 
