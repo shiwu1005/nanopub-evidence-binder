@@ -7,7 +7,7 @@
 - 仓库根目录就是本作品根目录（`SKILL.md`、`RULES.md`、`scripts/`、`tests/`、`schema/` 全部在根下），
   无需再进子目录；第一行链接同时写在根目录 `GITHUB_URL.txt`。
 - 公开可见、无需登录：2026-12-13 用未登录会话核对过仓库页返回 200（不是私有库）。
-- 许可 MIT；标签 `v1.0` 与本次提交内容一致；完整 git 历史在 `main`。
+- 许可 MIT；标签 `v1.1` 与本次提交内容一致（`v1.0` 为首发版本）；完整 git 历史在 `main`。
 - 克隆：`git clone https://github.com/shiwu1005/nanopub-evidence-binder.git`
 
 ## 好任务：断言级的证据绑定，而不是又一份摘要

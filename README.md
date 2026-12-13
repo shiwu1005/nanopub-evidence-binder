@@ -1,7 +1,8 @@
 # nanopub-evidence-binder
 
-公开仓库：<https://github.com/shiwu1005/nanopub-evidence-binder>（MIT 许可，标签 `v1.0`，
-无需登录即可浏览与克隆：`git clone https://github.com/shiwu1005/nanopub-evidence-binder.git`）
+公开仓库：<https://github.com/shiwu1005/nanopub-evidence-binder>（MIT 许可，标签 `v1.1` 为当前版本，
+`v1.0` 为首发；无需登录即可浏览与克隆：
+`git clone https://github.com/shiwu1005/nanopub-evidence-binder.git`）
 
 把论文结论拆成可判真假的断言，为每条断言绑定最小证据片段与锚点，导出可机器读取的
 Nanopublication 四段式。面向"读论文时无法核验哪一句有原文支撑"的问题。
