@@ -1,0 +1,12 @@
+{"text": "The 3 dB bandwidth of the photodetector is 16000 MHz.", "expect": "supported"}
+{"text": "The operational wavelength is 1550 nm.", "expect": "supported"}
+{"text": "The active detector area is 36 square micrometres.", "expect": "supported"}
+{"text": "The channel potential induced by doping is 0.05 eV.", "expect": "supported"}
+{"text": "The photodetector is used in a 10000 Mbit/s optical data link.", "expect": "supported"}
+{"text": "The external responsivity at zero source-drain bias is 1500 uA/W.", "expect": "supported"}
+{"text": "The 3 dB bandwidth of the photodetector is 16000 kHz.", "expect": "not_supported"}
+{"text": "The operational wavelength is 1550 mm.", "expect": "not_supported"}
+{"text": "The active detector area is 60 square micrometres.", "expect": "not_supported"}
+{"text": "The channel potential induced by doping is 0.5 eV.", "expect": "not_supported"}
+{"text": "The external responsivity at zero source-drain bias is 150 uA/W.", "expect": "not_supported"}
+{"text": "The 3 dB bandwidth of the photodetector is 61 GHz.", "expect": "not_supported"}

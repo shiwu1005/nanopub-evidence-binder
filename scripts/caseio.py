@@ -1,0 +1,459 @@
+"""输入适配层：把平台给的 /input 目录（或任意 case.json）读成统一任务，并补齐来源元数据。
+
+设计原则
+- 字段名不硬绑：同一含义允许多个键名（text/content/body、path/file/pdf…），
+  官方 case.json 换了键名也能读。
+- 找不到就当没有：缺文件、缺字段不抛异常，记录到 `warnings`，让主流程继续产出一份
+  可读的空结果，而不是在评测机上崩掉。
+- 元数据只写能核实的：作者、年份、版本、DOI 要么来自 case.json，要么从正文首页按规则抽取；
+  抽不到就写 null，并记进 `meta.missing`，绝不按论文名猜。
+"""
+import json
+import os
+import re
+import shutil
+import subprocess
+
+TEXT_KEYS = ("text", "content", "body", "full_text", "paper_text", "raw_text")
+PATH_KEYS = ("path", "file", "file_path", "pdf", "source", "paper_path", "document")
+ID_KEYS = ("id", "paper_id", "doi", "arxiv_id", "doc_id", "identifier")
+TITLE_KEYS = ("title", "name", "paper_title")
+CLAIM_KEYS = ("claims", "assertions", "questions", "statements", "queries", "items")
+LIST_KEYS = ("papers", "documents", "docs", "inputs", "files", "sources")
+
+DOI_RE = re.compile(r"\b10\.\d{4,9}/[-._;()/:A-Za-z0-9]+")
+ARXIV_RE = re.compile(r"arXiv:\s*(\d{4}\.\d{4,5})(v\d+)?", re.I)
+YEAR_RE = re.compile(r"(?:©|\(c\)|copyright|published|received|accepted)[^\d]{0,40}((?:19|20)\d{2})", re.I)
+ANY_YEAR = re.compile(r"\b((?:19|20)\d{2})\b")
+
+
+def _find_poppler(name):
+    """找 pdftotext：PATH → 环境变量 → 运行时自带的 poppler（不在 PATH 里）。"""
+    exe = shutil.which(name)
+    if exe:
+        return exe
+    env = os.environ.get(name.upper().replace("-", "_"))
+    if env and os.path.exists(env):
+        return env
+    roots = [os.environ.get("LOCALAPPDATA"), os.environ.get("PROGRAMFILES"), "/usr/local/bin"]
+    for root in [r for r in roots if r]:
+        base = os.path.join(root, "com.bohrium.runtime")
+        if not os.path.isdir(base):
+            continue
+        for dirpath, _dirs, files in os.walk(base):
+            if name + ".exe" in files or name in files:
+                cand = os.path.join(dirpath, name + (".exe" if os.name == "nt" else ""))
+                if os.path.exists(cand):
+                    return cand
+    return None
+
+
+def pdftotext(path, layout=False):
+    """调系统 pdftotext；缺失时给出可执行的错误信息，由调用方降级或上报。"""
+    exe = _find_poppler("pdftotext")
+    if not exe:
+        raise RuntimeError("pdftotext not found; convert the PDF to text first or install poppler-utils")
+    cmd = [exe, "-enc", "UTF-8"]
+    if layout:
+        cmd.append("-layout")
+    cmd += [path, "-"]
+    p = subprocess.run(cmd, capture_output=True)
+    if p.returncode != 0:
+        raise RuntimeError("pdftotext failed: %s" % p.stderr.decode("utf-8", "replace")[:200])
+    return p.stdout.decode("utf-8", "replace")
+
+
+def read_docx(path):
+    """docx 就是 zip 里的 XML，用标准库直接取段落，不引入 python-docx 依赖。
+
+    段落按 `<w:p>` 切，单元格各自是段落，所以表格会被读成"每格一行"；
+    这比读不出来强，但表格列名与数值的对应关系仍需人工判断（同 PDF 表格的局限）。
+    """
+    import html
+    import zipfile
+    with zipfile.ZipFile(path) as z:
+        try:
+            xml = z.read("word/document.xml").decode("utf-8", "replace")
+        except KeyError:
+            raise RuntimeError("docx has no word/document.xml")
+    paras = re.findall(r"<w:p[ >].*?</w:p>", xml, re.S)
+    if not paras:
+        paras = [xml]
+    out = []
+    for p in paras:
+        runs = re.findall(r"<w:t[^>]*>(.*?)</w:t>", p, re.S)
+        line = html.unescape("".join(runs)).strip()
+        if line:
+            out.append(line)
+    text = "\n".join(out)
+    text = re.sub(r"[ \t]+", " ", text)
+    return text
+
+
+def read_text_with_source(path, layout=False):
+    """PDF 走三层：pdftotext → 内置解析 → 明确报错。返回值第二项说明用了哪一层。"""
+    ext = os.path.splitext(path)[1].lower()
+    if ext == ".docx":
+        return read_docx(path), "docx"
+    if ext != ".pdf":
+        with open(path, "r", encoding="utf-8", errors="replace") as fh:
+            return fh.read(), "text"
+    try:
+        return pdftotext(path, layout=layout), "pdftotext"
+    except RuntimeError as first:
+        try:
+            import pdffallback
+            text, stats = pdffallback.extract(path)
+        except Exception as e:                        # 兜底自身出错也不能挡住报错
+            raise RuntimeError("%s; builtin extractor crashed: %s" % (first, e))
+        if text:
+            return text, "builtin(%d chars, %s streams)" % (len(text), stats.get("text_streams"))
+        raise RuntimeError("%s; builtin extractor unusable (%s)"
+                           % (first, stats.get("reason") or "unknown"))
+
+
+def read_text_any(path, layout=False):
+    ext = os.path.splitext(path)[1].lower()
+    if ext == ".docx":
+        return read_docx(path)
+    if ext == ".pdf":
+        return pdftotext(path, layout=layout)
+    with open(path, "r", encoding="utf-8", errors="replace") as fh:
+        return fh.read()
+
+
+def text_quality(text):
+    """粗略的文本质量指标，用来判断"抽不出可用内容"而不是"内容为空"。"""
+    t = str(text or "")
+    chars = len(t.strip())
+    letters = sum(1 for ch in t if ch.isalpha())
+    return {"chars": chars,
+            "alpha_ratio": round(letters / max(1, chars), 3),
+            "cjk_ratio": round(sum(1 for ch in t if "\u4e00" <= ch <= "\u9fff") / max(1, chars), 3),
+            "line_breaks": t.count("\n")}
+
+
+def diagnose(text, path=""):
+    """返回给使用者看的告警：没有文字层、文字层损坏、内容过短。"""
+    q = text_quality(text)
+    out = []
+    if q["chars"] < 200:
+        out.append("almost no extractable text (%d chars) from %s; "
+                   "the PDF may be scanned and need OCR" % (q["chars"], path or "input"))
+    elif q["alpha_ratio"] < 0.25 and q["cjk_ratio"] < 0.15:
+        out.append("text has few letters (%d%%); extraction may have failed"
+                   % round(100 * q["alpha_ratio"]))
+    return out, q
+
+
+def _first(d, keys):
+    for k in keys:
+        if isinstance(d, dict) and d.get(k):
+            return d[k]
+    return None
+
+
+def _extract_doi(text):
+    m = DOI_RE.search(text or "")
+    if not m:
+        return None
+    doi = m.group(0).rstrip(".,;)").lower()
+    return doi
+
+
+NAME_NOISE = re.compile(r"[*\u2217\u2020\u2021\u00a7\u00b6\u266f#\u00b0\u00b9\u00b2\u00b3\u2070-\u2079\d]|\{[^}]*\}|<[^>]*>")
+
+
+def clean_name(x):
+    """去掉星号/剑号/上标数字/邮箱括号，保留姓名本身。"""
+    x = NAME_NOISE.sub(" ", str(x or ""))
+    x = re.sub(r"\s+", " ", x).strip(" ,;:")
+    return x
+
+
+def _extract_authors(text):
+    """在标题与 Abstract 之间找作者行；找不到返回 None，不猜。"""
+    head = (text or "")[:4000]
+    m = re.search(r"(?is)\babstract\b", head)
+    front = head[:m.start()] if m else head[:1500]
+    lines = [re.sub(r"\s+", " ", l).strip() for l in front.splitlines()]
+    lines = [l for l in lines if l and len(l) < 300 and not l.lower().startswith(("http", "www"))]
+    for line in lines[:12]:
+        cand = clean_name(line)
+        parts = [p.strip() for p in re.split(r",|;|\band\b|&|\s{2,}", cand) if p.strip()]
+        names = [p for p in parts if 1 < len(p.split()) <= 4 and all(w[:1].isupper() for w in p.split())]
+        if len(names) >= 2:
+            return names[:20]
+    return None
+
+
+AFFIL = {"brain", "research", "university", "institute", "google", "deepmind", "inc", "ltd",
+         "college", "school", "lab", "laboratory", "openai", "ai", "center", "centre", "gmbh"}
+
+
+NAME_PARTICLES = {"van", "von", "de", "der", "la", "di", "da", "del", "bin", "al"}
+INST_WORDS = {"universite", "universidad", "universitat", "universitaet", "universitat",
+              "ecole", "institute", "institut", "laboratory", "laboratoire", "department",
+              "school", "college", "centre", "center", "academy", "hospital", "inc", "ltd",
+              "research", "team", "lab", "ens", "cnrs", "inria", "paris-saclay", "gmbh",
+              "google", "microsoft", "deepmind", "meta", "openai", "university"}
+NAME_MARKS = re.compile(r"[*\u2217\u2020\u2021\u00a7\u00b6\u2016\d\u00b9\u00b2\u00b3\u2070-\u207f]")
+
+
+def _fold(s):
+    import unicodedata
+    return "".join(c for c in unicodedata.normalize("NFKD", str(s).lower())
+                   if not unicodedata.combining(c))
+
+
+def _clean_name_tok(tok):
+    t = NAME_MARKS.sub("", str(tok or ""))
+    t = t.replace("{", "").replace("}", "").replace("~", "").strip()
+    return re.sub(r"^[\s,;:.]+|[\s,;:.]+$", "", t)
+
+
+def _name_like(tok):
+    t = _clean_name_tok(tok)
+    if not t or "@" in t or len(t) < 4 or len(t) > 48:
+        return False
+    words = t.split()
+    if not 2 <= len(words) <= 4:
+        return False
+    low = [_fold(w.strip(".,")) for w in words]
+    if any(w in AFFIL for w in words) or any(w in INST_WORDS for w in low):
+        return False
+    if not t[:1].isupper():
+        if words[0].lower() not in NAME_PARTICLES:
+            return False
+    if not words[-1][:1].isupper():
+        return False
+    letters = sum(1 for c in t if c.isalpha())
+    return letters / len(t) >= 0.75
+
+
+def _authors_multi(lines):
+    """一行多作者（ICLR/Google 版式）：`A B*, C D, E F`，可跨多行。
+    以"一行里出现 ≥2 个像人名的片段"为起点，按行推进到不再是名字为止。"""
+    best = []
+    for i, raw in enumerate(lines[:50]):
+        toks = [_clean_name_tok(x) for x in raw.split(",")]
+        good = [x for x in toks if _name_like(x)]
+        if len(good) < 2:
+            continue
+        names = list(good)
+        for nxt in lines[i + 1:i + 6]:
+            nxt_toks = [_clean_name_tok(x) for x in nxt.split(",")]
+            more = [x for x in nxt_toks if _name_like(x)]
+            if not more:
+                break
+            names.extend(more)
+            if not nxt.rstrip().endswith(","):
+                break
+        if len(names) > len(best):
+            best = names
+    return best
+
+
+def _authors_by_email(lines):
+    """arXiv 版式：作者名单独一行，下面跟机构与邮箱。
+    用"姓氏或名字出现在邮箱本地名里"确认，避免把机构行（Google Brain）当成作者。
+    返回 (names, partial)：partial 表示候选作者行多于匹配到的名字，列表不完整。"""
+    clean = clean_name
+
+    cands, names, picked = [], [], []
+    for i, raw in enumerate(lines[:80]):
+        line = clean(raw)
+        words = line.split()
+        if not (2 <= len(words) <= 3) or "@" in line:
+            continue
+        if "," in line:                        # "Gif-sur-Yvette, France" 是地名行
+            continue
+        if any(w.lower().strip(".,") in AFFIL for w in words):
+            continue
+        if not all(w[:1].isupper() for w in words):
+            continue
+        cands.append(i)
+        window = " ".join(lines[i + 1:i + 9]).lower()      # 邮箱可能隔 7 行机构信息
+        mails = re.findall(r"[\w.\-]+@[\w.\-]+", window)
+        first = words[0].lower().strip(".,")
+        surname = words[-1].lower().strip(".,")
+        hit = False
+        for m in mails:
+            local = m.split("@")[0]
+            if (surname and len(surname) >= 4 and surname in local) or (len(first) >= 4 and local.startswith(first)):
+                hit = True
+                break
+        if not hit:
+            # 没有邮箱的版式（剑桥那类）：名字后面紧跟 Laboratory/Department/University
+            nxt = " ".join(lines[i + 1:i + 3]).lower()
+            if any(w in nxt for w in ("laborator", "department", "universit",
+                                      "institute", "centre", "center", "school")):
+                hit = True
+        if hit:
+            names.append(line)
+            picked.append(i)
+    if len(names) < 2:
+        return None, False
+    # 只有"作者块内部还有没匹配上的候选行"才算不全；机构行已被上面的过滤挡掉
+    last = max(picked) if picked else -1
+    partial = any(i in cands and i not in picked for i in range(0, last + 1))
+    return names, partial
+
+
+def paper_meta(text, given=None):
+    """给定文本与已知字段，返回补全后的元数据；source 标明来自 case 还是正文推断。"""
+    given = given or {}
+    meta = {"id": given.get("id"), "title": given.get("title") or None,
+            "authors": given.get("authors") or None, "year": given.get("year") or None,
+            "doi": given.get("doi") or None, "version": given.get("version") or None,
+            "source": "case"}
+    inferred = False
+    head = (text or "")[:6000]
+
+    if not meta["doi"]:
+        meta["doi"] = _extract_doi(head)
+        inferred = inferred or bool(meta["doi"])
+    m = ARXIV_RE.search(head)
+    if m:
+        if not meta["id"] or re.match(r"^(paper|doc|case)\d*$", str(meta["id"]), re.I):
+            meta["id"] = "arXiv:%s" % m.group(1)
+        if not meta["version"]:
+            meta["version"] = (m.group(2) or "").lstrip("v") or None
+        if not meta["year"]:
+            meta["year"] = str(2000 + int(m.group(1)[:2]))
+        inferred = True
+
+    if not meta["year"]:
+        ym = YEAR_RE.search(head) or ANY_YEAR.search(head)
+        if ym:
+            meta["year"] = ym.group(1)
+            inferred = True
+    if not meta["authors"]:
+        head_lines = [re.sub(r"\s+", " ", l).strip() for l in re.split(r"\n", (text or "")[:6000])]
+        multi = _authors_multi([l for l in head_lines if l and len(l) < 200])
+        if len(multi) >= 2:                      # 一行多作者的版式（ICLR/Google）
+            meta["authors"] = multi
+            meta["authors_partial"] = False
+            inferred = True
+        else:
+            got, partial = _authors_by_email([l for l in head_lines if l and len(l) < 200])
+            meta["authors"] = _extract_authors(text) or got
+            if got:
+                meta["authors_partial"] = partial
+            if got:
+                inferred = True
+        inferred = inferred or bool(meta["authors"])
+    if inferred and meta["source"] == "case":
+        meta["source"] = "case+text"
+    meta["missing"] = [k for k in ("authors", "year", "doi", "version") if not meta.get(k)]
+    return meta
+
+
+def _normalize_claims(raw):
+    out = []
+    for item in raw or []:
+        if isinstance(item, str):
+            t = item.strip()
+        elif isinstance(item, dict):
+            t = str(_first(item, ("text", "claim", "statement", "content", "question")) or "").strip()
+        else:
+            continue
+        if t:
+            out.append(t)
+    return out
+
+
+def _jobs_from(obj, base):
+    """把任意形状的 case 结构摊平成任务列表。"""
+    jobs, warnings = [], []
+    if isinstance(obj, dict):
+        for k in ("paper", "document", "source", "doc"):
+            sub = obj.get(k)
+            if isinstance(sub, dict) and (_first(sub, PATH_KEYS) or _first(sub, TEXT_KEYS)):
+                merged = dict(sub)
+                for kk, vv in obj.items():
+                    merged.setdefault(kk, vv)
+                obj = merged
+                break
+    items = None
+    for k in LIST_KEYS:
+        v = obj.get(k) if isinstance(obj, dict) else None
+        if isinstance(v, list) and v:
+            items = v
+            break
+    if items is None and isinstance(obj, dict):
+        items = [obj]
+    for i, it in enumerate(items or []):
+        if isinstance(it, str):
+            it = {"path": it} if os.path.exists(os.path.join(base, it)) else {"text": it}
+        if not isinstance(it, dict):
+            continue
+        path = _first(it, PATH_KEYS)
+        if path and not os.path.isabs(path):
+            cand = os.path.normpath(os.path.join(base, path))
+            if os.path.exists(cand):
+                path = cand
+            elif os.path.exists(os.path.join(base, "input", path)):
+                path = os.path.join(base, "input", path)
+        text = _first(it, TEXT_KEYS)
+        if not path and not text:
+            warnings.append("item %d has neither path nor text" % i)
+            continue
+        own = None
+        for k in CLAIM_KEYS:
+            if isinstance(it.get(k), list):
+                own = _normalize_claims(it.get(k))
+                break
+        jobs.append({"id": str(_first(it, ID_KEYS) or "paper%02d" % (i + 1)),
+                     "title": str(_first(it, TITLE_KEYS) or ""),
+                     "authors": it.get("authors"), "year": it.get("year"),
+                     "doi": it.get("doi") or it.get("DOI"),
+                     "version": it.get("version"),
+                     "path": path, "text": text, "claims": own})
+    return jobs, warnings
+
+
+def load_case(path_or_dir):
+    """接受 case.json 路径或输入目录；返回 {case_id, jobs, external, warnings}。"""
+    warnings = []
+    path = path_or_dir
+    if os.path.isdir(path_or_dir):
+        cand = os.path.join(path_or_dir, "case.json")
+        if not os.path.exists(cand):
+            cands = [f for f in os.listdir(path_or_dir) if f.lower().endswith(".json")]
+            cand = os.path.join(path_or_dir, cands[0]) if cands else None
+        if cand is None:
+            raise RuntimeError("no json found under %s" % path_or_dir)
+        path = cand
+    base = os.path.dirname(os.path.abspath(path))
+    with open(path, "r", encoding="utf-8-sig", errors="replace") as fh:
+        try:
+            obj = json.load(fh)
+        except json.JSONDecodeError as e:
+            fh.seek(0)
+            raw = fh.read()
+            obj = {"text": raw}      # 不是合法 JSON：当成纯文本论文处理
+            warnings.append("case file is not valid JSON (%s); treated as plain text" % e)
+
+    case_id = str(obj.get("case_id") or obj.get("id") or os.path.basename(base)) if isinstance(obj, dict) else "case"
+    jobs, w = _jobs_from(obj if isinstance(obj, dict) else {"papers": obj}, base)
+    warnings += w
+    external = _normalize_claims(obj.get(CLAIM_KEYS[0]) if isinstance(obj, dict) else None)
+    for k in CLAIM_KEYS[1:]:
+        if not external and isinstance(obj, dict):
+            external = _normalize_claims(obj.get(k))
+    return {"case_id": case_id, "jobs": jobs, "external": external, "warnings": warnings}
+
+
+def find_papers(root):
+    """没有 case.json 时，扫目录里的 pdf/txt/md，每个文件一个任务。"""
+    jobs = []
+    for name in sorted(os.listdir(root)):
+        low = name.lower()
+        if low == "task.md" or low.startswith("task"):   # 平台把题面放在 task.md，不能当论文
+            continue
+        p = os.path.join(root, name)
+        if os.path.isfile(p) and os.path.splitext(low)[1] in (".pdf", ".txt", ".md", ".docx"):
+            jobs.append({"id": os.path.splitext(name)[0], "title": "", "authors": None,
+                         "year": None, "doi": None, "version": None, "path": p, "text": None})
+    return jobs

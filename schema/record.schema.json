@@ -1,0 +1,391 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "nanopub-evidence-binder result",
+  "type": "object",
+  "required": [
+    "case_id",
+    "papers",
+    "stats"
+  ],
+  "properties": {
+    "case_id": {
+      "type": "string"
+    },
+    "generated_at": {
+      "type": "string"
+    },
+    "stats": {
+      "type": "object",
+      "required": [
+        "papers",
+        "claims"
+      ],
+      "properties": {
+        "papers": {
+          "type": "integer"
+        },
+        "claims": {
+          "type": "integer"
+        },
+        "elapsed_s": {
+          "type": "number"
+        }
+      }
+    },
+    "papers": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "case_id",
+          "paper",
+          "claims",
+          "stats"
+        ],
+        "properties": {
+          "outline": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "page": {"type": "integer"},
+                "line": {"type": "string"},
+                "ratio": {"type": "number"},
+                "gap_ratio": {"type": "number"},
+                "level": {"type": "integer"}
+              }
+            }
+          },
+          "questions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "qid",
+                "claim_id",
+                "kind",
+                "question",
+                "options"
+              ],
+              "properties": {
+                "qid": {"type": "string"},
+                "claim_id": {"type": "string"},
+                "kind": {
+                  "enum": ["clause", "condition", "table", "entity",
+                           "near_miss", "margin", "attributed"]
+                },
+                "kind_label": {"type": "string"},
+                "priority": {"type": "integer"},
+                "question": {"type": "string"},
+                "options": {"type": "array", "items": {"type": "string"}},
+                "text": {"type": "string"},
+                "status": {"type": "string"},
+                "span_id": {"type": ["string", "null"]},
+                "page": {"type": ["integer", "null"]},
+                "evidence": {"type": "string"}
+              }
+            }
+          },
+          "paper": {
+            "type": "object",
+            "required": [
+              "id"
+            ],
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "meta": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "title": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "authors": {
+                    "type": [
+                      "array",
+                      "null"
+                    ],
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "authors_partial": {
+                    "type": "boolean"
+                  },
+                  "year": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "doi": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "version": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "source": {
+                    "type": "string",
+                    "pattern": "^case(\\+(text|first-line|pdf-font))*$",
+                    "description": "元数据来源：case 给的，加上抽取层补的（文本首行、PDF 字号）"
+                  },
+                  "missing": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "claims": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "claim_id",
+                "text",
+                "status",
+                "confidence",
+                "evidence"
+              ],
+              "properties": {
+                "claim_id": {
+                  "type": "string",
+                  "pattern": "^c[0-9]{3}$"
+                },
+                "text": {
+                  "type": "string",
+                  "minLength": 10
+                },
+                "source_span": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "section": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "status": {
+                  "enum": [
+                    "supported",
+                    "weak_support",
+                    "numeric_mismatch",
+                    "unit_mismatch",
+                    "entity_mismatch",
+                    "direction_conflict",
+                    "polarity_conflict",
+                    "insufficient"
+                  ]
+                },
+                "reason": {
+                  "type": "string"
+                },
+                "confidence": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1
+                },
+                "evidence": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "span_id",
+                      "quote"
+                    ],
+                    "properties": {
+                      "span_id": {
+                        "type": "string"
+                      },
+                      "quote": {
+                        "type": "string"
+                      },
+                      "page": {
+                        "type": [
+                          "integer",
+                          "null"
+                        ]
+                      },
+                      "section": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "score": {
+                        "type": "number"
+                      },
+                      "vec": {
+                        "type": "number"
+                      },
+                      "lex": {
+                        "type": "number"
+                      },
+                      "marks": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "required": [
+                            "type",
+                            "text",
+                            "start",
+                            "end"
+                          ],
+                          "properties": {
+                            "type": {
+                              "enum": [
+                                "quantity",
+                                "entity",
+                                "direction",
+                                "negation"
+                              ]
+                            },
+                            "text": {
+                              "type": "string"
+                            },
+                            "start": {
+                              "type": "integer"
+                            },
+                            "end": {
+                              "type": "integer"
+                            }
+                          }
+                        }
+                      },
+                      "marked": {
+                        "type": "string"
+                      },
+                      "span_text": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                },
+                "checks": {
+                  "type": "object",
+                  "properties": {
+                    "numbers_missing": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "polarity_same": {
+                      "type": [
+                        "boolean",
+                        "null"
+                      ]
+                    },
+                    "overlap": {
+                      "type": "number"
+                    },
+                    "margin": {
+                      "type": "number"
+                    },
+                    "verbatim": {
+                      "type": "boolean"
+                    }
+                  }
+                },
+                "claim_marks": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "type",
+                      "text",
+                      "start",
+                      "end"
+                    ],
+                    "properties": {
+                      "type": {
+                        "enum": [
+                          "quantity",
+                          "entity",
+                          "direction",
+                          "negation"
+                        ]
+                      },
+                      "text": {
+                        "type": "string"
+                      },
+                      "start": {
+                        "type": "integer"
+                      },
+                      "end": {
+                        "type": "integer"
+                      }
+                    }
+                  }
+                },
+                "review_needed": {
+                  "type": "boolean"
+                }
+              }
+            }
+          },
+          "stats": {
+            "type": "object",
+            "required": [
+              "blocks",
+              "spans",
+              "claims",
+              "mode"
+            ],
+            "properties": {
+              "blocks": {
+                "type": "integer"
+              },
+              "spans": {
+                "type": "integer"
+              },
+              "claims": {
+                "type": "integer"
+              },
+              "mode": {
+                "enum": [
+                  "extract",
+                  "assign"
+                ]
+              },
+              "retrieval_mode": {
+                "type": "string"
+              },
+              "by_status": {
+                "type": "object"
+              },
+              "thresholds": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

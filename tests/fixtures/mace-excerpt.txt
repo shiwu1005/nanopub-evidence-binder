@@ -1,0 +1,788 @@
+MACE: Higher Order Equivariant Message Passing
+Neural Networks for Fast and Accurate Force Fields
+Dávid Péter Kovács
+Engineering Laboratory,
+University of Cambridge
+Cambridge, CB2 1PZ UK
+
+arXiv:2206.07697v2 [stat.ML] 26 Jan 2023
+
+Ilyes Batatia
+Engineering Laboratory,
+University of Cambridge
+Cambridge, CB2 1PZ UK
+Department of Chemistry,
+ENS Paris-Saclay, Université Paris-Saclay
+91190 Gif-sur-Yvette, France
+ilyes.batatia@ens-paris-saclay.fr
+Gregor N. C. Simm
+Engineering Laboratory,
+University of Cambridge
+Cambridge, CB2 1PZ UK
+
+Christoph Ortner
+Department of Mathematics
+University of British Columbia
+Vancouver, BC, Canada V6T 1Z2
+
+Gábor Csányi
+Engineering Laboratory,
+University of Cambridge
+Cambridge, CB2 1PZ UK
+
+Abstract
+Creating fast and accurate force fields is a long-standing challenge in computational
+chemistry and materials science. Recently, several equivariant message passing
+neural networks (MPNNs) have been shown to outperform models built using
+other approaches in terms of accuracy. However, most MPNNs suffer from high
+computational cost and poor scalability. We propose that these limitations arise
+because MPNNs only pass two-body messages leading to a direct relationship
+between the number of layers and the expressivity of the network. In this work,
+we introduce MACE, a new equivariant MPNN model that uses higher body order
+messages. In particular, we show that using four-body messages reduces the
+required number of message passing iterations to just two, resulting in a fast and
+highly parallelizable model, reaching or exceeding state-of-the-art accuracy on the
+rMD17, 3BPA, and AcAc benchmark tasks. We also demonstrate that using higher
+order messages leads to an improved steepness of the learning curves.
+
+1
+
+Introduction
+
+The earliest approaches for creating force fields (interatomic potentials) using machine learning techniques were using local atom-centered symmetric descriptors and feed-forward neural networks [6],
+Gaussian Process regression[2] or linear regression [44, 47]. The first attempts to use graph neural networks to model the potential energy of atomistic systems had only limited success. The DTNN [42],
+SchNet [41], HIP-NN [35], PhysNet [48], or DimeNet [20, 29] approaches could only come close
+to but not improve upon the atomic descriptor-based methods in terms of computational efficiency
+36th Conference on Neural Information Processing Systems (NeurIPS 2022).
+
+and accuracy on public benchmarks. Furthermore, most MPNN interatomic potentials use 2-body
+invariant messages, making them non-universal approximators [38].
+The MACE architecture presented here allows for the efficient computation of equivariant messages
+with high body order. As a result of the increased body order of the messages, only two message
+passing iterations are necessary to achieve high accuracy - unlike the typical five or six iterations
+of MPNNs, making it scalable and parallelizable. Finally, our implementation has remarkable
+computational efficiency, reaching state-of-the-art results on the 3BPA benchmark after 30 mins of
+training on NVIDIA A100 GPUs.
+We summarise our main contributions as follows:
+• We introduce MACE, a novel architecture combining equivariant message passing with
+efficient many-body messages. The MACE models achieve state-of-the-art performance
+on challenging benchmark tests. They also display greater generalization capabilities over
+other approaches on extrapolation benchmarks.
+• We demonstrate that many-body messages change the power of the empirical power-law of
+the learning curves. Furthermore, we show experimentally that the addition of equivariant
+messages only shifts the learning curves but does not change the power law when higher
+order messages are used.
+• We show that MACE does not only outperform previous approaches in terms of accuracy
+but also does so while being significantly faster to train and evaluate than the previous most
+accurate models.
+
+2
+
+Background
+
+2.1
+
+MPNN Interatomic Potentials
+
+MPNNs [22, 9] are a type of graph neural network (GNN, [40, 4, 27, 51]) that parametrises a
+mapping from a labeled graph to a target space, either a graph or a vector space. When applied to
+parameterise properties of atomistic structures (materials or molecules), the graph is embedded in
+3-dimensional (3D) Euclidean space, where each node represents an atom, and edges connect nodes
+if the corresponding atoms are within a given distance of each other. We represent the state of each
+node i in layer t of the MPNN by a tuple
+(t)
+
+σi
+
+(t)
+
+= (r i , zi , hi ),
+
+(1)
+(t)
+
+where r i ∈ R3 is the position of atom i, zi the chemical element, and hi are its learnable features.
+A forward pass of the network consists of multiple message construction, update, and readout steps.
+(t)
+During message construction, a message mi is created for each node by pooling over its neighbors:
+M
+(t)
+(t)
+(t)
+mi =
+Mt (σi , σj ),
+(2)
+j∈N (i)
+
+where Mt is a learnable message function and
+
+L
+
+j∈N (i) is a learnable, permutation invariant pooling
+(t)
+operation over the neighbors of atom i (e.g., a sum). In the update step, the message mi is
+
+transformed into new features
+
+(t+1)
+
+(t)
+
+(t)
+
+hi
+= Ut (σi , mi ),
+(3)
+where Ut is a learnable update function. After T message construction and update steps, the learnable
+(t)
+readout functions Rt map the node states σi to the target, in this case the site energy of atom i,
+Ei =
+
+T
+X
+
+(t)
+
+Rt (σi ).
+
+(4)
+
+t=1
+
+2.2
+
+Equivariant Graph Neural Networks
+(t)
+
+In equivariant GNNs, internal features hi transform in a specified way under some group action [1,
+12, 32, 46, 49]. When modelling the potential energy of an atomic structure, the group of interest is
+2
+
+O(3), specifying rotations and reflections of the particles.1 We call a GNN O(3) equivariant if it has
+internal features that transform under the rotation Q ∈ O(3) as
+(t)
+
+(t)
+
+hi (Q · (r1 , ..., rN )) = D(Q)hi (r1 , ..., rN ),
+
+(5)
+
+where Q · (r1 , ..., rN ) denotes the action of the rotation on the set of atomic positions and D(Q) is a
+(t)
+matrix representing the rotation Q, acting on message hi . In general, elements of the feature vector
+(t)
+can be labeled according to the irreducible representation they transform with. We will write hi,kLM
+to indicate a collection of features on atom i, indexed by k, that transform according to
+X
+(t)
+(t)
+L
+hi,kLM (Q · (r1 , . . . , rN )) =
+DM
+(6)
+0 M (Q)h
+i,kLM 0 (r1 , . . . , rN ),
+M0
+
+where DL (Q) ∈ R(2L+1)×(2L+1) is a Wigner D-matrix of order L. A feature labelled with L = 0
+describes an invariant scalar. Features labeled with L > 0, describe equivariant features, formally
+corresponding to equivariant vectors, matrices or higher order tensors. The features of invariant
+models, such as SchNet[41] and DimeNet[29], transform according to D(Q) = 1, the identity matrix.
+Models such as NequIP [5], equivariant transformer [45], PaiNN [43], or SEGNNs [8], in addition to
+invariant scalars, employ equivariant internal features that transform like vectors or tensors.
+
+3
+
+Related Work
+
+In the last few years, there have been two significant
+ACE - Higher Order Local Descriptors
+breakthroughs in machine learning force fields. First, the Atomic Cluster Expansion (ACE) [16]
+provided a systematic framework for constructing high body order complete polynomial basis
+functions (features) at a constant cost per basis function, independent of body order [17]. It has also
+been shown that ACE includes many previously developed atomic environment representations as
+special cases, including Atom Centred Symmetry Functions [6], the Smooth Overlap of Atomic
+Positions (SOAP) descriptor [2], Moment Tensor Potential basis functions [44], and the hyperspherical
+bispectrum descriptor [2] used by the SNAP model [47]. These local models are limited by their
+cutoff distance and their relatively rigid architecture compared to the overparametrised MPNNs,
+leading to somewhat lower accuracy, in particular, for molecular force fields.
+Equivariant MPNNs The second breakthrough was using equivariant internal features in MPNNs.
+These equivariant MPNNs, such as Cormorant [1], Tensor Field Networks [46], EGNN [39],
+PaiNN [43], Equivariant Transformers [45], SEGNN [8], NewtonNet [23], and NequIP [5] were able
+to achieve higher performance than previous local descriptor-based models. However, they suffer
+from two significant limitations: first, the most accurate models used L = 3 spherical tensors as
+messages and 4 to 6 message passing iterations [5], which resulted in a relatively high computational
+cost. Second, using this many iterations significantly increased the receptive field of the network,
+making them difficult to parallelise across multiple GPUs [36].
+Higher Order Message Passing Most MPNNs use a message passing scheme based on two-body
+messages, meaning they simultaneously depend on the states of two atoms. It has been recognised
+that it can be beneficial to include angles into the features, effectively creating 3-body invariant
+messages [29]. This idea has also been exploited in other invariant MPNNs, in particular, by
+SphereNet [34] and GemNet [30]. Even though these models improved the accuracy compared to
+the 2-body message passing, they were limited by the computational cost associated with explicitly
+summing over all triplets or quadruplets to compute the higher order features.
+Multi-ACE Framework
+Recently, multi-ACE has been proposed as a unifying framework of
+E(3)-equivariant atom-centered interatomic potentials, extending the ACE framework to include
+methods built on equivariant MPNNs [3]. A similar unifying theories were also put forward by
+(t)
+[37] and [7]. The idea is to parameterise the message mi in terms of invariant or equivariant
+ACE models. This framework sets out a design space in which each model can be characterised
+in terms of: (1) the number of layers, (2) the body order of the messages, (3) the equivariance (or
+invariance) of the messages, and (4) the number of features in each layer. The framework highlights
+the relationship between the overall body order of the models and message passing, also previously
+1
+
+Translation invariance is trivially incorporated through the use of relative distances.
+
+3
+
+discussed in Kondor [31]. Most previously published models achieved high accuracy by either using
+4 to 6 layers [5, 43] or increasing the local body order with a single layer [33, 36]. With our model,
+we fall in between these two extremes by combining high body order with message passing.
+
+4
+
+The MACE Architecture
+
+Our MACE model follows the general framework of MPNNs outlined in Section 2. Our key
+(t)
+innovation is a new message construction mechanism. We expand the messages mi in a hierarchical
+body order expansion,
+
+
+
+
+X  (t) (t)  X
+X
+(t)
+(t)
+(t)
+(t)
+(t)
+(t)
+(t)
+mi =
+u1 σi ; σj
++
+u2 σi ; σj1 , σj2 + · · · +
+uν σi ; σj1 , . . . , σjν ,
+j
+
+j1 ,j2
+
+j1 ,...,jν
+
+(7)
+where the u functions are learnable, the sums run over the neighbors of i, and ν is a hyper-parameter
+corresponding to the maximum correlation order, the body order minus 1, of the message function
+with respect to the states. Even though we refer to the message as (ν + 1)-body with respect to the
+states, the overall body order with respect to P
+the positions can be larger depending on the body order of
+the states themselves. Crucially, by writing j1 ,...,jν , which includes self-interaction (e.g., j1 = j2 ),
+we will later obtain a tensor product structure with a computationally efficient parameterisation,
+that allows us to circumvent the seemingly exponential scaling of the computational cost with the
+correlation order ν. This contrasts with previous models, suchP
+as DimeNet [28, 29], that compute
+3-body features via the more standard many-body expansion j1 <···<jν . Below, we describe the
+MACE architecture in detail. To better understand the architecture, we report in A.4 a table of the
+introduced tensors along with their shapes.
+At each iteration, we first embed the edges using a learnable radial basis
+Message Construction
+(t)
+1
+Rkl1 l2 l3 , a set of spherical harmonics Ylm
+, and a learnable embedding of the previous node features
+1
+(t)
+
+(t)
+
+(t)
+
+hj,k̃l m using weights Wkk̃l . The Ai -features are obtained by pooling over the neighbours N (i)
+2
+2
+2
+to obtain permutation invariant 2-body features whilst, crucially, retaining full directional information,
+and thus, full information about the atomic environment:
+X
+X
+X (t) (t)
+(t)
+(t)
+m3
+1
+Ai,kl3 m3 =
+Cll13m
+Rkl1 l2 l3 (rji )Ylm
+(r̂ ji )
+Wkk̃l hj,k̃l m ,
+(8)
+1 ,l2 m2
+1
+2
+
+l1 m1 ,l2 m2
+
+j∈N (i)
+
+2
+
+2
+
+k̃
+(t)
+
+m3
+where Cll13m
+are the standard Clebsch-Gordan coefficients ensuring that Ai,kl3 m3 maintain the
+1 ,l2 m2
+correct equivariance, rji is the (scalar) interatomic distance, and r̂ ji is the corresponding unit vector.
+(t)
+Rkl1 l2 l3 is obtained by feeding a set of radial features that embed the radial distance rji using Bessel
+functions multiplied by a smooth polynomial cutoff (cf. Ref. [29]) to a multi-layer perceptron (MLP).
+(t)
+See Section A.5 for details. In the first layer, the node features hj correspond to the (invariant)
+chemical element zj . Therefore, (8) can be further simplified:
+X
+(1)
+(1)
+(1)
+1
+Ai,kl1 m1 =
+Rkl1 (rji )Ylm
+(r̂ ji )Wkzj .
+(9)
+1
+j∈N (i)
+
+This simplified operation is much cheaper, making the computational cost of the first layer low.
+(t)
+
+The key operation of MACE is the efficient construction of higher order features from the Ai features. This is achieved by first forming tensor products of the features, and then symmetrising:
+(t)
+Bi,ην kLM =
+
+X
+
+CηLM
+ν ,lm
+
+lm
+
+ν X
+Y
+
+(t)
+
+(t)
+
+wkk̃l Ai,k̃l m ,
+ξ
+
+ξ
+
+ξ
+
+lm = (l1 m1 , . . . , lν mν )
+
+(10)
+
+ξ=1 k̃
+
+where the coupling coefficients CηLM
+corresponding to the generalised Clebsch-Gordan coefficients
+ν
+(t)
+
+(t)
+
+(details in A.3) ensuring that Bi,ην kLM are L-equivariant, the weights wkk̃l are mixing the channels
+ξ
+
+(t)
+
+(k) of Ai , and ν is a given correlation order. CηLM
+is very sparse and can be pre-computed
+ν ,lm
+such that (10) can be evaluated efficiently (see Appendix A.3.3). The additional index ην simply
+enumerates all possible couplings of l1 , . . . , lν features that yield the selected equivariance specified
+4
+
+(t)
+
+by the L index. The Bi -features are constructed up to some maximum ν . This variable in (10) is
+the order of the tensor product, and hence, can be identified as the order of the many-body expansion
+terms in (7). The computationally expensive multi-dimensional sums over all triplets, quadruplets,
+etc., are thus circumvented and absorbed into (9) and (8).
+(t)
+
+The message mi can now be written as a linear expansion
+X X (t)
+(t)
+(t)
+mi,kLM =
+Wzi kL,ην Bi,ην kLM ,
+ν
+
+(11)
+
+ην
+
+(t)
+
+where Wzi kL,ην is a learnable weight matrix that depends on the chemical element zi of the receiving
+atom and message symmetry L. Thus, we implicitly construct each term u in (7) by a linear
+(t)
+combination of Bi,ην kLM features of the corresponding body order.
+(t)
+
+(t)
+
+Under mild conditions on the two-body bases Ai , the higher order features Bi,ην kLM can be
+interpreted as a complete basis of many-body interactions [17], which can be computed at a cost
+comparable to pairwise interactions. Because of this, the expansion (11) is systematic. It can in
+principle be converged to represent any smooth (ν + 1)-body equivariant mapping in the limit of
+infinitely many features (proof in [17]).
+Update
+
+In MACE, the update is a linear function of the message and the residual connection [25]:
+X (t)
+X (t)
+(t+1)
+(t)
+(t)
+(t)
+hi,kLM = UtkL (σi , mi ) =
+WkL,k̃ mi,k̃LM +
+Wz kL,k̃ hi,k̃LM .
+(12)
+i
+
+k̃
+
+k̃
+
+Readout
+In the readout phase, the invariant part of the node features is mapped to a hierarchical
+decomposition of site energies via readout functions:
+(0)
+
+Ei = Ei
+
+(1)
+
++ Ei
+
+(T )
+
++ ... + Ei ,
+where
+P
+(t)
+(t)
+ k̃ Wreadout,k̃ hi,k̃00
+
+ 
+(t)
+(t)
+Ei = Rt hi
+=
+n
+o 
+
+(t)
+MLP(t)
+h
+readout
+i,k00
+k
+
+if t < T
+
+(13)
+
+if t = T
+
+(t)
+
+The readout only depends on the invariant features hi,k00 to ensure that the site energy contributions
+(t)
+
+Ei are invariant as well. To maintain body ordering, we use linear readout functions for all layers
+except the last, where we use a one-layer MLP.
+
+5
+
+Results
+
+5.1
+
+Effect of Higher Order Messages
+
+Number of Layers
+In this section, we investigate the effect of using higher order messages.
+Many MPNN architectures [41, 48] exclusively pass two-body invariant messages resulting in an
+incomplete representation of the local environment [38]. Equivariant message-passing schemes [5,
+43, 8] lift the degeneracy of most structures by containing directional information in the messages.
+MPNNs that only employ two-body messages at each layer can increase the body order either by
+stacking layers [31] which simultaneously increases the model’s receptive field or by using non-linear
+activation functions, generate only a subset of all possible higher order features. By constructing
+higher order messages using the MACE architecture, we disentangle the increase in body order from
+the increase of the receptive field.
+In Figure 1, we show the accuracy of MACE, NequIP, and BOTNet [3] on the 3BPA benchmark [33]
+as a function of the number of message passing layers. Approaches employing 2-body message
+passing require up to five iterations for their accuracy to converge. By constructing many body
+messages, the number of required layers to converge in accuracy reduces to just two. In all subsequent
+experiments, we use two-layer MACE models.
+Furthermore, we compare BOTNet, which does not use any non-linearities in the update step to
+NequIP, which does. Otherwise, the two models are very similar. We observe that the increase in body
+5
+
+RMSE E [meV]
+
+RMSE F [meV/A]
+
+300K
+102
+
+600K
+
+103
+
+103
+
+102
+
+1200K
+MACE
+NequIP
+BOTNet
+
+102
+
+101
+
+103
+102
+
+102
+
+101
+1 2 3 4 5
+Number of layers
+
+101
+
+102
+1 2 3 4 5
+Number of layers
+
+1 2 3 4 5
+Number of layers
+
+Figure 1: Energy and force errors of BOTNet, NequIP, and MACE (L = 2) on the 3BPA dataset at
+different temperatures as a function of the number of layers.
+
+order through non-linearities within the update provides only marginal improvement, highlighting
+the difference between an increase in body order through non-linearities (NequIP) and higher order
+symmetric messages (MACE). Consequently, higher order message passing allows one to reduce the
+number of layers, thereby increasing speed and ease of parallelization over multiple GPUs. We note
+that MACE does not improve after two layers as the diameter of the 3BPA molecule is about 9 Å and
+radial cutoff in each layer is 5 Å.
+Learning Curves
+We study how higher order message passing affects the learning curves. A
+recent study of the NequIP model [5] showed that the inclusion of equivariant features results in
+enhanced data efficiency, increasing the slope of the log-log plot of predictive error as a function of
+the dataset size. They showed that adding equivariance not only shifts the learning curves, but also
+changes the powers in the empirical power law of the learning curves, which is usually constant for a
+given dataset [26].
+On the left panel of Figure 2, we replicate the experiments of [5] by training a series of invariant
+MACE models with increasing correlation order ν on the aspirin molecule from the rMD17 dataset.
+We observe that adding higher order messages changes the steepness of the learning curves, even
+without equivariant messages. The model with correlation order ν = 1 corresponds to a two-layer
+2-body invariant model, similar to SchNet. This model is the least accurate due to the incomplete
+nature of 2-body invariant representations of the local environment [38]. The invariant messages with
+ν = 2 are akin to those in DimeNet, which explicitly puts angular information into the messages. We
+see that including higher order information significantly improves the model’s accuracy. Finally, by
+going beyond any current message passing potential by setting ν = 3, we achieve similar performance
+to a highly-accurate 2-body, equivariant MPNN while only using higher order invariant messages.
+On the middle panel of Figure 2, we keep the correlation order fixed at ν = 3 and gradually increase
+the symmetry order L of the messages. While the slope remains nearly unchanged, the curves are
+shifted. In the right panel of Figure 2, we keep the correlation order fixed at ν = 1 and gradually
+increase the symmetry order L of the messages. We see only a marginal slope change when adding
+equivariant features, which could be attributable to the relatively low expressiveness of a two-layer
+MACE restricted to correlation order ν = 1. These results suggest two routes to improve invariant
+2-body MPNN models: creating higher correlation order messages or incorporating equivariant
+messages. By exploiting both of these options, the MACE model achieves state-of-the-art accuracy.
+5.2
+
+Scaling and Computational Cost
+
+Chemical Elements A significant limitation of existing atomic environment representations is that
+their size grows with the number of chemical elements S and correlation order ν as S ν . Data-driven
+compression schemes have been proposed [50] to solve this issue, and MPNNs incorporate similar
+6
+
+MAE F [eV/A]
+
+10 1
+
+10 2
+
+L = 0, = 1, s=-0.33
+L = 0, = 2, s=-0.51
+L = 0, = 3, s=-0.64
+
+102
+103
+Number of training data
+
+L = 0, = 3, s=-0.64
+L = 1, = 3, s=-0.63
+L = 2, = 3, s=-0.64
+
+102
+103
+Number of training data
+
+L = 0, = 1, s=-0.33
+L = 1, = 1, s=-0.44
+L = 2, = 1, s=-0.45
+
+102
+103
+Number of training data
+
+Figure 2: Learning curve of force errors (MAE in eV / Å) for aspirin from the rMD17 dataset
+for different models. Left: Two layers of invariant (L = 0) MACE with increasing body order
+ν ∈ {1, 2, 3}. Center: Two layers of MACE with ν = 3 and increasing equivariance L ∈ {0, 1, 2}.
+Right: Two layers of MACE with ν = 1 and increasing equivariance L ∈ {0, 1, 2}. In each case the
+slope (s) is indicated.
+embeddings of the chemical elements into a fixed-size vector space. MACE uses a continuous species
+embedding and when constructing the higher order features in (10), it does not include the species
+dimension k in the tensor product resulting in O(1) scaling of the model with the number of chemical
+elements S.
+Receptive Field
+A severe limitation of many previously published MPNNs was their large
+receptive field, making it difficult to parallelize the evaluation across multiple GPUs. In traditional
+MPNNs, the total receptive field of each node, which grows with each message passing iteration,
+can be up to 30 Å. This scaling results in the number of neighbours being in the thousands in a
+condensed phase simulation, preventing any efficient parallelization [36]. By decoupling the increase
+in correlation order of the messages from the number of message passing iterations, MACE only
+requires two layers resulting in a much smaller receptive field. With a local radial cutoff of 4 to 5 Å,
+the overall receptive field remains small, making the model more parallelisable.
+Computational Cost
+The computational bottleneck of equivariant MPNNs is the equivariant
+tensor product (8). This tensor product is evaluated on edges. In MACE, we only evaluate this
+expensive tensor product once, within the second layer, and build up correlations through the tensor
+product of (10). Importantly, this operation is carried out on nodes. Typically the number of nodes is
+orders of magnitudes smaller than the number of edges resulting in a computational advantage. In
+addition, we developed a loop tensor contraction algorithm for the efficient implementation of (10)
+and (11) detailed in Section A.3.
+We report evaluation times for BOTNet, NequIP, and multiple versions of MACE in Table 2. We
+observe that the invariant MACE (L = 0) is close to 10 times faster than BOTNet and NequIP
+while achieving similar accuracy at high temperatures. MACE with L = 1 and L = 2 is 5 and 4
+times faster than BOTNet and NequIP, respectively, while outperforming them at every temperature.
+We acknowledge that accurate speed comparisons between codes are hard to obtain, and further
+investigations need to be carried out. It is also essential to consider training times. In order to do a fair
+comparison, all the timings were realised using the mace code that implements all the above models.
+Models that are significantly faster to train are better suited for applications of active learning, which
+is typically how databases for materials science applications are built [13–15]. The MACE model
+reported in Table 2 takes approximately 30 mins to reach the accuracy of a converged BOTNet model,
+taking more than a day to be trained on the 3BPA dataset using NVIDIA A100 GPUs.
+Benchmark Results 2
+
+5.3
+5.3.1
+
+rMD17: Molecular Dynamics Trajectory
+
+The revised MD17 (rMD17) dataset contains train test splits randomly selected from a long molecular
+dynamics trajectory of ten small organic molecules [11]. For each molecule, the splits consist of 1000
+training and test configurations. Table 1 shows that MACE achieves excellent accuracy, improving
+2
+
+Training details and hyper-parameters for all experiments can be found in Appendix A.5
+
+7
+
+Table 1: Mean absolute errors on the rMD17 dataset [11]. Energy (E, meV) and force (F, meV/Å)
+errors of different models trained on 950 configurations and validated on 50. The models on the right
+of the first vertical line, DimeNet and NewtonNet, were trained on the original MD17 dataset [10].
+The models on the right of the second (double) vertical line were trained on just 50 configurations.
+MACE
+
+Allegro [36]
+
+BOTNet [3]
+
+NequIP [5]
+
+GemNet (T/Q) [30]
+
+FCHL [18]
+
+GAP [2]
+
+ANI [19]
+
+PaiNN [43]
+
+DimeNet [29]
+
+NewtonNet [24]
+
+ACE [33]
+
+Aspirin
+
+E
+F
+
+2.2
+6.6
+
+2.3
+7.3
+
+2.3
+8.5
+
+2.3
+8.2
+
+9.5
+
+ACE [33]
+6.1
+17.9
+
+6.2
+20.9
+
+17.7
+44.9
+
+16.6
+40.6
+
+6.9
+
+xpensive tensor product once, within the second layer, and build up correlations through the tensor
+product of (10). Importantly, this operation is carried out on nodes. Typically the number of nodes is
+orders of magnitudes smaller than the number of edges resulting in a computational advantage. In
+addition, we developed a loop tensor contraction algorithm for the efficient implementation of (10)
+and (11) detailed in Section A.3.
+We report evaluation times for BOTNet, NequIP, and multiple versions of MACE in Table 2. We
+observe that the invariant MACE (L = 0) is close to 10 times faster than BOTNet and NequIP
+while achieving similar accuracy at high temperatures. MACE with L = 1 and L = 2 is 5 and 4
+times faster than BOTNet and NequIP, respectively, while outperforming them at every temperature.
+We acknowledge that accurate speed comparisons between codes are hard to obtain, and further
+investigations need to be carried out. It is also essential to consider training times. In order to do a fair
+comparison, all the timings were realised using the mace code that implements all the above models.
+Models that are significantly faster to train are better suited for applications of active learning, which
+is typically how databases for materials science applications are built [13–15]. The MACE model
+reported in Table 2 takes approximately 30 mins to reach the accuracy of 

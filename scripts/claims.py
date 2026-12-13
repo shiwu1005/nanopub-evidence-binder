@@ -1,0 +1,823 @@
+"""断言抽取、清洗与判定。
+
+两种模式共用本模块：
+  extract —— 从论文自身抽断言，证据是断言所在句及其邻句（"落地证据"），
+             判定的是"这句话有没有被原文支撑、有没有说过头"；
+  assign  —— 给定外部断言（摘要、审稿意见、问答），在正文里检索最小证据片段，
+             判定的是"找得到找不到、数值与极性对不对"。
+
+数值检查只针对"测量型数字"：小数、百分数、带单位的量、≥20 的整数；
+引用编号 [13]、公式序号 (2)、指数 10−9 之类不参与，避免把格式噪声当成事实冲突。
+"""
+import json
+import os
+import re
+
+import units
+
+SENT = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9(“\"])|(?<=[。！？；])")
+NUM_RE = re.compile(r"(?<![\w.])-?\d+(?:[.,]\d+)?(?:\s?%|×|x)?")
+CITE = re.compile(r"\[[0-9,\s–-]+\]")
+# 单独一个"无"多是构词（无腔、无偏压、无源），不能当否定；只认"无法/无明显/无响应"这类
+NEG = re.compile(r"\b(not|no|never|without|none|cannot|isn'?t|aren'?t|doesn'?t|don'?t|fail(ed)? to)\b"
+                 r"|(不|未|没有|并非|不能|无法|无明显|无显著|无任何|无变化|无响应|无影响)", re.I)
+CLAIM_VERB = re.compile(
+    r"\b(is|are|was|were|has|have|had|shows?|achiev\w*|improv\w*|reduc\w*|outperform\w*|require[sd]?|"
+    r"consists?|train(?:ed|s)?|reach(?:es|ed)?|establish\w*|allow\w*|suggest\w*|indicat\w*|"
+    r"demonstrat\w*|obtain\w*|gain(?:s|ed)?|exceed\w*|use[sd]?|perform\w*|report\w*|att(?:ain|ains|ained)\w*|"
+    r"measur\w*|show(?:ed|n)?)\b"
+    r"|(达到|表明|显示|提高|降低|优于|需要|采用|使用|证明|报道|提出|实现|测得|获得|给出|"
+    r"说明|发现|认为|可达|高达|约为|受限于|增至|提升|为|是)", re.I)
+SKIP_START = re.compile(r"^(fig(ure)?|table|algorithm|appendix|references|abstract)\b", re.I)
+SYMBOLS = set("=+^_{}\\|<>[]$§")
+RESULTS_HINT = re.compile(r"result|conclusion|discussion|experiment|evaluation|abstract|analysis", re.I)
+INTRO_HINT = re.compile(r"introduction|background|related", re.I)
+
+def load_claims_file(path):
+    """外部断言文件：每行一句，或每行一个 JSON（取 text 字段）。空行与坏行跳过。"""
+    out = []
+    with open(path, "r", encoding="utf-8", errors="replace") as fh:
+        for line in fh:
+            line = line.strip()
+            if not line:
+                continue
+            if line.startswith("{"):
+                try:
+                    out.append(str(json.loads(line).get("text", "")).strip())
+                except json.JSONDecodeError:
+                    continue
+            else:
+                out.append(line)
+    return [t for t in out if t]
+
+
+TAUS = {"high": 0.38, "low": 0.20, "lex_min": 0.40}
+
+
+def split_sentences(text):
+    return [s.strip() for s in SENT.split(text) if s.strip()]
+
+
+def _norm(s):
+    return re.sub(r"\s+", " ", s).strip().lower()
+
+
+def _words(s):
+    return {w.lower() for w in re.findall(r"[A-Za-z]{3,}|[\u4e00-\u9fff]{2,}", s)}
+
+
+
+def numbers_ungrounded(claim, quote):
+    """数字虽然出现在引文里，但与断言的任何内容词都不在同一句（±70 字符）——
+    说明它是别处的事实被借用了。返回这些数字。"""
+    q = str(quote or "")
+    ql = q.lower()
+    words = {w for w in re.findall(r"[a-z][a-z\-]{3,}", str(claim).lower()) if w not in GENERIC}
+    words |= set(re.findall(r"[\u4e00-\u9fff]{2}", str(claim)))   # 中文用二字片段判断同现
+    out = []
+    for n in salient_numbers(claim):
+        pat = r"(?<![\d.])" + re.escape(n) + r"(?![\d])"
+        hit = False
+        for m in re.finditer(pat, q):
+            win = ql[max(0, m.start() - 70):m.end() + 70]
+            if any(w in win for w in words):
+                hit = True
+                break
+        if not hit and re.search(pat, q):
+            out.append(n)
+    return out
+
+def best_sentence(claim, span_text):
+    """在句组内挑引文：优先选包含断言测量型数字的句子，再按词重合度排序。
+    这样"引文"与"数值检查"看的是同一句话，避免引文与数字各说各话。"""
+    sents = split_sentences(span_text) or [span_text]
+    if len(sents) == 1:
+        return sents[0]
+    want = salient_numbers(claim)
+    cw = _words(claim)
+    best, best_score = sents[0], -1.0
+    for s in sents:
+        have = salient_numbers(s)
+        hit = (len(want & have) / len(want)) if want else 0.0
+        overlap = len(cw & _words(s)) / (len(cw) or 1)
+        score = hit * 0.6 + overlap * 0.4 + 0.0005 * len(s)
+        if score > best_score:
+            best, best_score = s, score
+    return best
+
+
+SCI_RE = re.compile(r"(\d+(?:\.\d+)?)\s*[×x]\s*10\s*\^?\s*([+-]?\d+)")
+THOU_RE = re.compile(r"(?<=\d),(?=\d{3}\b)")
+
+
+def num_norm(text):
+    """只为取数字用：2.5×10^4 → 25000，1,000 → 1000。引文本身保持原样。"""
+    def sci(m):
+        try:
+            val = float(m.group(1)) * (10 ** int(m.group(2)))
+        except (ValueError, OverflowError):
+            return m.group(0)
+        if val == int(val):
+            return str(int(val))
+        return ("%.6g" % val)
+    t = SCI_RE.sub(sci, str(text))
+    return THOU_RE.sub("", t)
+
+
+def salient_numbers(text):
+    """只保留测量型数字，返回规范化字符串集合。"""
+    t = units.normalize_decimal(CITE.sub(" ", str(num_norm(text) or "")))
+    out = set()
+    for m in NUM_RE.finditer(t):
+        raw = m.group(0).replace(" ", "")
+        pct = raw.endswith("%")
+        raw = raw.rstrip("%×x")
+        try:
+            v = float(raw.replace(",", ""))
+        except ValueError:
+            continue
+        # 型号/数据集名里的数字（CIFAR-100、ViT-B/16、ImageNet-21k）不是测量值；
+        # 但 "14M-300M" 这类量级区间的数字要保留，差别在于 token 是否以字母开头。
+        a = m.start()
+        while a > 0 and not t[a - 1].isspace():
+            a -= 1
+        b = m.end()
+        while b < len(t) and not t[b].isspace():
+            b += 1
+        token = t[a:b]
+        if re.match(r"[A-Za-z]", token) and re.search(r"[-/]\d", token):
+            continue
+        tail = t[m.end():m.end() + 8]
+        scaled = bool(SCALE.match(tail))
+        # 小整数（12 GHz、5 V、3 dB、96 layers 之外的小值）带单位时同样是测量值，
+        # 不带单位才当噪声（"2 layers" 这类序数/计数）
+        unit_after = bool(re.match(r"\s?(?:%s)(?![A-Za-z])" % units.UNIT_ALT, tail, re.I))
+        if pct or scaled or unit_after or not float(v).is_integer() or abs(v) >= 20:
+            out.add("%.6g" % v)
+    return out
+
+
+def all_numbers(text):
+    out = set()
+    for m in NUM_RE.finditer(CITE.sub(" ", str(text or ""))):
+        try:
+            out.add("%.6g" % float(m.group(0).replace(" ", "").rstrip("%×x").replace(",", "")))
+        except ValueError:
+            continue
+    return out
+
+
+def negated(text):
+    return bool(NEG.search(text))
+
+
+# ---- 单位、实体、方向：三类"数字对但意思错"的检查 ----
+
+UNIT_PATTERNS = [
+    (r"m\s?A\s?[/ ]?\s?W\s*(?:-?1|21)?", "mA/W"),
+    (r"(?<![mM])A\s?[/ ]?\s?W\s*(?:-?1|21)?", "A/W"),
+    (r"Gbit\s?[/ ]?\s?s\s*(?:-?1|21)?", "Gbit/s"),
+    (r"Mbit\s?[/ ]?\s?s\s*(?:-?1|21)?", "Mbit/s"),
+    (r"GHz", "GHz"), (r"MHz", "MHz"), (r"kHz", "kHz"), (r"Hz", "Hz"),
+    (r"dB", "dB"), (r"mW", "mW"), (r"mV", "mV"),
+    (r"μm|µm|um", "um"), (r"nm", "nm"), (r"mm", "mm"), (r"cm", "cm"),
+    (r"W", "W"), (r"V", "V"),
+]
+ENT = re.compile(r"\b(?:[A-Z]{2,}[A-Za-z0-9]*(?:[-–][A-Za-z0-9]+)?|"
+                 r"[A-Z][a-z]*\d+[A-Za-z0-9]*|"          # P100、V100
+                 r"[A-Z][a-z]+(?:[A-Z][a-z]+)+)\b")       # CamelCase：ImageNet、GraphCast
+UNIT_ENT = {"ghz", "mhz", "khz", "hz", "db", "nm", "mm", "cm", "um", "kw", "mw", "kv", "mv"}
+UP_WORDS = ("faster", "higher", "larger", "greater", "outperform", "exceed", "better",
+            "increas", "improv", "rise", "rises", "raised")
+DOWN_WORDS = ("slower", "lower", "smaller", "worse", "underperform", "below",
+              "decreas", "worsen", "degrad", "fall", "falls", "reduc")
+
+
+SCALE = re.compile(r"\s?(thousand|million|billion|trillion|万|亿|[kKmMbB](?![a-zA-Z]))")
+SCALE_CANON = {"thousand": "1e3", "万": "1e4", "k": "1e3", "K": "1e3",
+               "million": "1e6", "M": "1e6", "亿": "1e8",
+               "billion": "1e9", "B": "1e9", "m": "1e6", "b": "1e9",
+               "trillion": "1e12"}
+
+
+def quantities(text):
+    """[(数值, 规范化单位)]；单位 = 可选量级词 + 单位符号，均取数字后 14 字符内。"""
+    out = []
+    for m in NUM_RE.finditer(CITE.sub(" ", str(text or ""))):
+        raw = m.group(0).replace(" ", "").rstrip("%×x")
+        try:
+            v = "%.6g" % float(raw.replace(",", ""))
+        except ValueError:
+            continue
+        tail = text[m.end():m.end() + 16]
+        scale = ""
+        sm = SCALE.match(tail)
+        if sm:
+            scale = SCALE_CANON.get(sm.group(1), "") or SCALE_CANON.get(sm.group(1).lower(), "")
+            tail = tail[sm.end():]
+        unit = None
+        for pat, canon in UNIT_PATTERNS:
+            if re.match(r"\s?" + pat, tail):
+                unit = canon
+                break
+        out.append((v, (scale + "/" if scale else "") + (unit or "")))
+    return out
+
+
+def unit_conflicts(claim, quote):
+    """同一数值在断言与引文中的单位不一致 → 冲突。
+    例外：μm 与 mm 在 PDF 字体层常被读混（μ 丢成 m），只报冲突不报错，故不判冲突。"""
+    qmap = {}
+    for v, u in quantities(quote):
+        if u:
+            qmap.setdefault(v, set()).add(u)
+    bad = []
+    for v, u in quantities(claim):
+        if not u or v not in qmap:
+            continue
+        cand = qmap[v]
+        if u in cand:
+            continue
+        if u in ("mm", "um") and cand <= {"mm", "um"}:
+            continue
+        bad.append("%s%s≠%s" % (v, u, "/".join(sorted(cand))))
+    return bad
+
+
+# 中文没有词边界，但科学文本的"对象"高度集中在这些量名上：
+# 只要数字所在分句里没有断言的那个量名，就不能认为数字属于该对象。
+CJK_ANCHORS = (
+    "响应度", "吸收率", "透过率", "反射率", "迁移率", "探测率", "量子效率", "效率",
+    "带宽", "增益", "面积", "层数", "参数量", "准确率", "精度", "误差", "噪声",
+    "温度", "偏压", "电压", "电流", "功率", "波长", "频率", "厚度", "长度", "速度",
+    "时间", "浓度", "电阻", "电容", "沟道", "势垒", "带隙", "周期", "占空比", "焦距",
+)
+
+
+def _anchors(text):
+    t = str(text or "")
+    return [a for a in CJK_ANCHORS if a in t]
+
+
+def cjk_clause_conflict(claim, quote):
+    """中文版"数字与对象必须同分句"。
+
+    例：引文"吸收率可达 0.965，响应度最高达到 236.7 A/W"，断言"响应度为 0.965 A/W"。
+    0.965 所在分句里没有"响应度"，只有"吸收率"——数字绑到了别的对象上。
+    """
+    q, c = str(quote or ""), str(claim or "")
+    q_anchors = _anchors(q)
+    if not q_anchors:
+        return None
+    c_anchors = [a for a in q_anchors if a in c]
+    if not c_anchors:
+        return None
+    for n in salient_numbers(c):
+        if n not in q:
+            continue
+        for cl in re.split(r"[，,；;。！？]", q):
+            if n not in cl:
+                continue
+            if any(a in cl for a in c_anchors):
+                break                                # 数字与对象同分句，正常
+            if any(a in cl for a in q_anchors):
+                return n                             # 数字分句里装的是别的量名
+            break
+    return None
+
+
+def entity_conflicts(claim, quote):
+    """断言里的型号/缩写（P100、V100、SOI 之类）必须出现在引文中。"""
+    ce = {e for e in ENT.findall(claim) if len(e) > 2 and e.lower() not in UNIT_ENT}
+    qe = {e for e in ENT.findall(quote)}
+    return sorted(e for e in ce if e not in qe)
+
+
+def _dir_near(text):
+    """只在比较词附近判断方向，避免整句里 other/smaller 等词干扰。
+    有 ' than ' 时取它前 60 字符到后 20 字符的窗口。"""
+    t = " " + str(text or "").lower() + " "
+    i = t.find(" than ")
+    win = t[max(0, i - 60):i + 20] if i >= 0 else t
+    up = any(w in win for w in UP_WORDS)
+    down = any(w in win for w in DOWN_WORDS)
+    return up, down
+
+
+
+LIST_MARK = re.compile(r"such as|for example|for instance|e\.g\.|including|, and", re.I)
+TECH_TERM = re.compile(r"\b[a-z]+(?:-[a-z]+){2,}\b")
+GENERIC = set("the and for with that this these those from into than then which while where when "
+              "based using used uses their there they have has been were was are".split())
+
+
+def key_terms(claim):
+    """断言里值得绑定的对象名：大写缩写/型号 + 连字符复合词（silicon-on-insulator）。"""
+    ents = {e for e in ENT.findall(claim) if len(e) > 2 and e.lower() not in UNIT_ENT}
+    ents |= {t for t in TECH_TERM.findall(str(claim).lower()) if len(t) >= 8}
+    return sorted(ents)
+
+
+def entity_listed_only(claim, quote):
+    """对象在引文里只以"举例/列举"形式出现时降级为弱支持。
+    判定：该对象的所有出现都在列举标记之后，且断言自身的其他内容词在附近一个都不出现。
+    典型情形：断言说"该器件基于 silicon-on-insulator"，引文写"For example, ... and
+    silicon-on-insulator facilitates ..."，说的不是同一件事。
+    这是主语绑定的近似做法：抓得住"举例列举"，抓不住更隐蔽的角色错置。"""
+    terms = key_terms(claim)
+    if not terms:
+        return False
+    q = str(quote or "")
+    ql = q.lower()
+    words = {w for w in re.findall(r"[a-z][a-z\-]{4,}", str(claim).lower()) if w not in GENERIC}
+    for term in terms:
+        rest = {w for w in words if w not in term and term not in w}
+        for m in re.finditer(re.escape(term.lower()), ql):
+            p0 = m.start()
+            before = ql[max(0, p0 - 90):p0]
+            near = ql[max(0, p0 - 90):p0 + 140]
+            if not LIST_MARK.search(before):
+                return False
+            if any(w in near for w in rest):
+                return False
+        if re.search(re.escape(term.lower()), ql):
+            return True
+    return False
+
+
+
+
+# ---- 对照词典：同族对象互斥 ----
+_LEX_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "lexicon.json")
+try:
+    with open(_LEX_PATH, encoding="utf-8") as _fh:
+        _RAW = json.load(_fh)
+    FAMILIES = {k: [t.lower() for t in v] for k, v in _RAW.items() if not k.startswith("_")}
+except (OSError, ValueError):
+    FAMILIES = {}
+
+
+CONTRAST_CUES = ("unlike", "than", "versus", "vs.", "vs", "compared to", "compared with",
+                 "whereas", "instead of", "other than", "rather than")
+
+
+def _present_as_subject(name, text):
+    """对象是否作为"谈论的对象"出现：排除 "unlike silicon"、"than silicon" 这类对照用法。"""
+    for m in re.finditer(re.escape(name), text):
+        left = text[max(0, m.start() - 26):m.start()]
+        if any(cue in left for cue in CONTRAST_CUES):
+            continue
+        return True
+    return False
+
+
+def family_conflict(claim, quote):
+    """断言用了某一族的对象 A，引文只出现同族的 B，且 A 完全不出现 → 判冲突。
+    例：断言说 silicon 波导，引文只讲 graphene 探测器。
+    词典可增补；不使用词典时本检查自动失效，不影响其他判定。"""
+    if not FAMILIES:
+        return None
+    c, q = str(claim).lower(), str(quote).lower()
+    for fam, members in FAMILIES.items():
+        in_claim = [m for m in members if m in c]
+        if not in_claim:
+            continue
+        present = [m for m in in_claim if _present_as_subject(m, q)]
+        if present:
+            continue
+        others = [m for m in members if m not in in_claim and _present_as_subject(m, q)]
+        if others:
+            return "%s≠%s(%s)" % ("/".join(in_claim), "/".join(others[:2]), fam)
+    return None
+
+COND_RE = re.compile(r"\b(under|at|when|in|with)\s+([^,.;()]{3,45})", re.I)
+COND_HINT = re.compile(r"bias|voltage|temperature|pressure|vacuum|air|ambient|illumination|"
+                       r"strain|humidity|concentration|flow|gate|concentration|atmosphere", re.I)
+
+
+def condition_missing(claim, quote):
+    """断言自带的实验条件（偏压、温度、气氛…）若在证据里找不到，降级为弱支持。
+    "条件不同、数值相同"是文献核验里最常见的误判来源。"""
+    ql = str(quote or "").lower()
+    for m in COND_RE.finditer(str(claim)):
+        snippet = m.group(2).strip()
+        # 先截到谓语前，再判断是不是"带数值的条件"（at 1 V、under 300 K）；
+        # "zero source-drain bias" 这类无数值条件不进检索句时不应降级。
+        cut = re.split(r"\b(is|are|was|were|has|have|reaches|achieves|shows|equals|=)\b", snippet)[0]
+        snippet = cut.strip()[:30]
+        if not re.search(r"\d", snippet):
+            continue
+        qs = [q for q in units.parse(snippet) if q["dim"]]
+        if qs:
+            if not all(any(units.equivalent(q, y) for y in units.parse(quote)) for q in qs):
+                return snippet[:40]
+            continue
+        words = {w for w in re.findall(r"[a-z][a-z\-]{3,}|[\u4e00-\u9fff]{2}", snippet.lower())
+                 if w not in GENERIC}
+        if words and sum(1 for w in words if w in ql) / len(words) < 0.5:
+            return snippet[:40]
+    return None
+
+
+def attributed_elsewhere(claim):
+    """断言本身是在转述他人工作（"X et al. showed…"），其真值不属于本文。"""
+    return bool(re.search(r"\bet al\.|according to|as (shown|reported) by|"
+                          r"was (first )?(demonstrated|reported) by", str(claim), re.I))
+
+
+def looks_tabular(text):
+    """数字占比高的短句多半是表格行：没有列名，数值无法绑定。"""
+    toks = str(text or "").split()
+    if len(toks) < 6:
+        return False
+    nums = sum(1 for t in toks if re.search(r"\d", t))
+    return nums / len(toks) >= 0.3
+
+
+STOPC = set("the and for with that this these those from into than then which while where when "
+            "are was were has have been its their also more most over under about using based such "
+            "can may does not but all any our we they it of in on to at as by or be is an a".split())
+
+
+def clause_conflict(claim, quote):
+    """数字与对象必须落在同一子句。列表句（"88.55% on ImageNet, 94.55% on CIFAR-100"）
+    里数字和对象分属不同分句时，不能因为整句都出现过就认为支持。"""
+    # 中文没有词边界，拉丁词元比对会误报；中文走 cjk_clause_conflict（量名锚点）
+    _t = str(quote)
+    _latin = sum(1 for ch in _t if ch.isascii() and ch.isalpha())
+    if _latin < 0.3 * max(1, sum(1 for ch in _t if ch.isalpha())):
+        return None
+    clauses = [c for c in re.split(r"[,;，；]", str(quote)) if c.strip()]
+    if len(clauses) < 2:
+        return None
+    # 区间端点（300 nm to 6 μm）天然跨子句，不参与"数字与对象是否同句"的判断
+    span_ranges = [(m.start(), m.end()) for m in
+                   re.finditer(r"\d[\w.%]*\s*(?:nm|um|μm|mm|cm|m|s|K|V|W|Hz|%|M|B|k)?\s*(?:to|–|-|~)\s*\d",
+                               str(claim))]
+    def toks(s):
+        # 连字符要保留："imagenet-real" 不等于 "imagenet"
+        return {t.strip(".") for t in re.findall(r"[a-z0-9][a-z0-9\-/]*", str(s).lower())}
+
+    for n in salient_numbers(claim):
+        for m in re.finditer(re.escape(n), claim):
+            if any(a <= m.start() < b for a, b in span_ranges):
+                continue
+            left = claim[:m.start()].split()[-6:]
+            right = claim[m.end():].split()[:6]
+            ctx = [w for w in toks(" ".join(left + right)) if len(w) > 2 and w not in STOPC]
+            if not ctx:
+                continue
+            cand = [c for c in clauses if n in c]
+            if not cand:
+                continue
+            if any(toks(c) & set(ctx) for c in cand):
+                continue
+            return n
+    return None
+
+
+def direction_conflict(claim, quote):
+    cu, cd = _dir_near(claim)
+    qu, qd = _dir_near(quote)
+    if (cu and not cd) and (qd and not qu):
+        return True
+    if (cd and not cu) and (qu and not qd):
+        return True
+    return False
+
+
+# ---- 标注层：把判定所依赖的片段在原文中定位出来 ----
+
+DIR_WORDS = UP_WORDS + DOWN_WORDS + ("than",)
+
+
+def annotate(text):
+    """返回 [{type, text, start, end}]，type ∈ quantity / entity / direction / negation。
+    偏移相对传入字符串，调用方必须对"最终写出的那段文本"调用，截断会破坏偏移。"""
+    t = str(text or "")
+    marks = []
+    cite_spans = [m.span() for m in CITE.finditer(t)]
+    for m in NUM_RE.finditer(t):
+        if any(s <= m.start() < e for s, e in cite_spans):
+            continue
+        start, end = m.span()
+        tail = t[m.end():m.end() + 16]
+        sm = SCALE.match(tail)
+        if sm:
+            end += sm.end()
+            tail = tail[sm.end():]
+        for pat, canon in UNIT_PATTERNS:
+            um = re.match(r"\s?" + pat, tail)
+            if um:
+                end += um.end()
+                break
+        marks.append({"type": "quantity", "text": t[start:end].strip(),
+                      "start": start, "end": end})
+    for m in ENT.finditer(t):
+        marks.append({"type": "entity", "text": m.group(0), "start": m.start(), "end": m.end()})
+    low = t.lower()
+    for m in re.finditer(r"\b(" + "|".join(re.escape(w) for w in DIR_WORDS) + r")\b", low):
+        marks.append({"type": "direction", "text": m.group(0), "start": m.start(), "end": m.end()})
+    for m in NEG.finditer(t):
+        marks.append({"type": "negation", "text": m.group(0), "start": m.start(), "end": m.end()})
+
+    marks.sort(key=lambda x: (x["start"], -(x["end"] - x["start"])))
+    kept = []
+    for mk in marks:
+        if any(k["start"] <= mk["start"] and mk["end"] <= k["end"] for k in kept):
+            continue
+        kept.append(mk)
+    return kept
+
+
+def markup(text, marks, wrap="**"):
+    """把标注片段包起来，供人读；不改变原文，偏移仍以纯文本为准。"""
+    out, pos = [], 0
+    for mk in marks:
+        if mk["start"] < pos:
+            continue
+        out.append(text[pos:mk["start"]])
+        out.append(wrap + text[mk["start"]:mk["end"]] + wrap)
+        pos = mk["end"]
+    out.append(text[pos:])
+    return "".join(out)
+
+
+def _junk_ratio(s):
+    sym = sum(1 for ch in s if ch in SYMBOLS)
+    digit = sum(1 for ch in s if ch.isdigit())
+    short = sum(1 for w in s.split() if len(w) <= 2)
+    words = max(1, len(s.split()))
+    return sym / max(1, len(s)), digit / max(1, len(s)), short / words
+
+
+def is_claim_like(s):
+    cjk_ratio = sum(1 for ch in s if "\u4e00" <= ch <= "\u9fff") / max(1, len(s))
+    min_len = 20 if cjk_ratio > 0.3 else 45      # 中文按字计，45 字相当于英文 45 词，过严
+    if len(s) < min_len or len(s) > 480:
+        return False
+    if s.startswith(">") or SKIP_START.match(s):
+        return False
+    # 网址、DOI、以年份引文开头的句子：不是论文的结论陈述
+    if re.search(r"https?://|www\.|doi\.org|\barXiv:", s):
+        return False
+    if re.match(r"^\[?\(?(?:19|20)\d{2}[a-z]?\)?[,\s]", s):
+        return False
+    if s.count("|") >= 3 or s.count("=") >= 1:
+        return False
+    if re.search(r"\d\s?Table\b|\bTable \d", s):
+        return False
+    sym, digit, short = _junk_ratio(s)
+    if sym > 0.05 or digit > 0.18:
+        return False
+    # 中文没有空格，按空白切出的"短词比例"不成立，只在拉丁文本上用这条
+    if cjk_ratio < 0.3 and short > 0.45:
+        return False
+    if not re.search(r"[A-Za-z\u4e00-\u9fff]", s):
+        return False
+    return bool(CLAIM_VERB.search(s))
+
+
+def score_claim(s, section=""):
+    sc = 0.6 * min(3, len(salient_numbers(s)))
+    sc += 0.5 if re.search(r"\b(than|compared|versus|while|whereas|because|due to)\b"
+                          r"|(相比|高于|低于|优于|倍|较|而非)", s, re.I) else 0
+    sc += 0.3 if re.search(r"\b(state-of-the-art|significant|improv|outperform|reduc|faster)\b", s, re.I) else 0
+    sc += 0.2 if not negated(s) else 0
+    if RESULTS_HINT.search(section or ""):
+        sc += 0.5
+    elif INTRO_HINT.search(section or ""):
+        sc -= 0.4
+    return round(sc, 3)
+
+
+def best_overlap(claim, text):
+    """整段引文里的词面重合率会被长表格稀释；按句（行）取最大值更接近"这句在讲这件事"。"""
+    cw = {w for w in _words(claim) if w not in STOPC}
+    if not cw:
+        return 0.0
+    pieces = [p for p in re.split(r"(?<=[.!?])\s+|\n|\u2022|\|", str(text)) if p and p.strip()]
+    best = 0.0
+    for piece in pieces:
+        pw = {w for w in _words(piece) if w not in STOPC}
+        if not pw:
+            continue
+        best = max(best, len(cw & pw) / len(cw))
+        if best >= 1.0:
+            break
+    return round(best, 3)
+
+
+def judge(claim, ranked, taus=None, mode="assign"):
+    """ranked 为 None 或空时视为"没有找到证据"。"""
+    t = dict(TAUS)
+    t.update(taus or {})
+    if not ranked:
+        return dict(status="insufficient", reason="no_candidate_span", confidence=0.10,
+                    review_needed=True,
+                    evidence=[], checks={"numbers_missing": sorted(salient_numbers(claim)),
+                                         "polarity_same": None, "overlap": 0.0, "margin": 0.0})
+    top = ranked[0]
+    unit = top["unit"]
+    ev_text = unit["text"]
+    quote = best_sentence(claim, ev_text)
+    q = quote[:420]
+    q_marks = annotate(q)
+    # 数值检查针对引文句本身：引文没写这个数，就不能声称它支持该数
+    u_bad, eq_nums, qty_all = units.check(claim, quote)
+    far = set(numbers_ungrounded(claim, quote))
+    missing = sorted(n for n in salient_numbers(claim)
+                     if n not in eq_nums and (n not in salient_numbers(quote) or n in far))
+    pol_same = negated(claim) == negated(quote)
+    evidence = [{"span_id": unit["id"], "quote": q, "marked": markup(q, q_marks),
+                 "marks": q_marks, "page": unit.get("page"),
+                 "section": unit.get("section"), "span_text": ev_text[:420],
+                 "table_window": bool(unit.get("table_window")) or looks_tabular(ev_text),
+                 "score": top["score"], "vec": top["vec"], "lex": top["lex"]}]
+
+    if mode == "extract":
+        # 落地模式：断言逐字取自该 span，极性天然一致；数值仍需在原文中可见
+        verbatim = _norm(claim) in _norm(ev_text)
+        if missing:
+            status, reason, conf = "numeric_mismatch", "numbers_not_in_source", 0.7
+        elif not verbatim:
+            status, reason, conf = "weak_support", "claim_not_verbatim_in_span", 0.45
+        else:
+            status, reason, conf = "supported", "verbatim_source_sentence", 0.85
+        ck = {"numbers_missing": missing, "polarity_same": True,
+              "unit_conflicts": [], "entity_missing": [], "overlap": top["lex"],
+              "margin": 0.0, "verbatim": verbatim,
+              "attributed_elsewhere": attributed_elsewhere(claim)}
+        return dict(status=status, reason=reason, confidence=conf, evidence=evidence,
+                    checks=ck, explain=_explain(status, reason, ck))
+
+    s1 = top["score"]
+    s2 = ranked[1]["score"] if len(ranked) > 1 else 0.0
+    lex_best = max(top["lex"], best_overlap(claim, ev_text))
+    e_bad = entity_conflicts(claim, quote)
+    if s1 < t["low"]:
+        status, reason, conf = "insufficient", "below_low_threshold", 0.10
+    elif missing:
+        status, reason, conf = "numeric_mismatch", "numbers_not_in_evidence:" + ",".join(missing), 0.70
+    elif u_bad:
+        status, reason, conf = "unit_mismatch", "unit_differs:" + ",".join(u_bad), 0.70
+    elif e_bad:
+        status, reason, conf = "entity_mismatch", "entities_absent:" + ",".join(e_bad), 0.70
+    elif family_conflict(claim, quote):
+        status, reason, conf = "entity_mismatch", "family_object_differs:" + family_conflict(claim, quote), 0.70
+    elif entity_listed_only(claim, quote):
+        status, reason, conf = "weak_support", "entity_only_in_enumeration", 0.45
+    elif clause_conflict(claim, quote) or cjk_clause_conflict(claim, quote):
+        # 子句绑定是启发式，结论强度只能到"弱支持"：误伤时不会说成"论文与你相反"
+        _bad = clause_conflict(claim, quote) or cjk_clause_conflict(claim, quote)
+        status, reason, conf = "weak_support", "number_bound_to_other_object:" + _bad, 0.45
+
+    elif direction_conflict(claim, quote):
+        status, reason, conf = "direction_conflict", "comparison_direction_differs", 0.65
+    elif condition_missing(claim, quote):
+        status, reason, conf = "weak_support", "condition_not_in_evidence:" + (condition_missing(claim, quote) or ""), 0.42
+    elif not pol_same and top["lex"] >= 0.5:
+        status, reason, conf = "polarity_conflict", "negation_differs_on_same_span", 0.65
+    elif s1 >= t["high"] and (lex_best >= t["lex_min"]
+                              or (qty_all and lex_best >= 0.25)):
+        status, reason, conf = "supported", "span_matches_claim", 0.80 + 0.15 * min(1.0, s1)
+    else:
+        status, reason, conf = "weak_support", "score_or_overlap_between_thresholds", 0.40 + 0.15 * min(1.0, s1)
+    if status == "supported" and figure_pointer(quote) and not any(
+            n in quote for n in salient_numbers(claim)):
+        # 引文只是"见图 3"，具体数值在图里，纯文本拿不到
+        status, reason, conf = "weak_support", "points_to_figure_or_table", 0.40
+
+    checks = {"numbers_missing": missing, "polarity_same": pol_same,
+              "figure_pointer": figure_pointer(quote),
+              "unit_conflicts": u_bad, "entity_missing": e_bad,
+              "quantity_all_equivalent": qty_all,
+              "condition_missing": condition_missing(claim, quote),
+              "clause_conflict": clause_conflict(claim, quote) or cjk_clause_conflict(claim, quote),
+              "attributed_elsewhere": attributed_elsewhere(claim),
+              "overlap": top["lex"], "overlap_best": lex_best,
+              "margin": round(s1 - s2, 4)}
+    return dict(status=status, reason=reason, confidence=round(min(0.99, conf), 3),
+                explain=_explain(status, reason, checks),
+                review_needed=(status != "supported"
+                               or (s1 - s2) < 0.05            # 两个候选贴得近
+                               or evidence[0].get("table_window", False)),
+                evidence=evidence,
+                checks=checks)
+
+
+FIG_PTR = re.compile(r"\b(?:Figs?|Figures?|Tables?)\.?\s*(?:S?\d+|[IVX]{1,4})\b")
+
+
+def figure_pointer(text):
+    """整句是在指路（"As shown in Figure 3"），而不是给出结果。
+
+    图表里的数值纯文本取不到；这类句子即使词面重合很高，也不能当作支撑依据。
+    """
+    t = str(text or "")
+    m = FIG_PTR.search(t)
+    if not m:
+        return False
+    rest = t[:m.start()] + " " + t[m.end():]          # 去掉"图 3"本身再数实词
+    words = [w for w in re.findall(r"[A-Za-z]{3,}", rest) if w.lower() not in STOPC]
+    return len(words) <= 6
+
+
+CITE_LIKE = re.compile(r"(?:et\s+al\.|Journal|Proceedings|Conference|arXiv:\d{4}\.\d{4,5}|"
+                       r"\b(?:19|20)\d{2}\b[^.]*\.)\s*$", re.I)
+
+
+def looks_citation(text):
+    """整句像参考文献条目：以年份/期刊/会议结尾，且没有谓语动词。"""
+    t = str(text or "").strip()
+    if not t or len(t) > 220:
+        return False
+    if not CITE_LIKE.search(t):
+        return False
+    return not FINITE.search(t)
+
+
+def _explain(status, reason, checks):
+    """把"为什么是这个判定"写成一句人话，供报表与人工复核直接看。"""
+    bits = []
+    if checks.get("numbers_missing"):
+        bits.append("数值不在引文：" + ", ".join(str(x) for x in checks["numbers_missing"]))
+    if checks.get("unit_conflicts"):
+        bits.append("单位冲突：" + ", ".join(str(x) for x in checks["unit_conflicts"]))
+    if checks.get("entity_missing"):
+        bits.append("对象未出现：" + ", ".join(str(x) for x in checks["entity_missing"]))
+    if checks.get("clause_conflict"):
+        bits.append("数字与对象不同分句：" + str(checks["clause_conflict"]))
+    if checks.get("condition_missing"):
+        bits.append("条件缺失：" + str(checks["condition_missing"]))
+    if checks.get("attributed_elsewhere"):
+        bits.append("该句转述他人工作")
+    if checks.get("figure_pointer"):
+        bits.append("引文只指向图表，数值不在正文")
+    if checks.get("polarity_same") is False:
+        bits.append("否定极性相反")
+    ov = checks.get("overlap")
+    if isinstance(ov, (int, float)):
+        bits.append("词面重合 %.2f" % ov)
+    bits.append("=> %s（%s）" % (status, reason))
+    return bits
+
+
+CLAUSE_SPLIT = re.compile(r";\s+|,\s+(?:and|while|whereas|but|yet)\s+")
+FINITE = re.compile(r"\b(is|are|was|were|has|have|had|can|could|may|might|"
+                    r"connect\w*|contain\w*|provid\w*|produc\w*|obtain\w*|report\w*|describ\w*|"
+                    r"comput\w*|encod\w*|decod\w*|feeds?|split\w*|takes?|keep\w*|forms?|"
+                    r"includ\w*|measur\w*|defin\w*|propos\w*|adopt\w*|generat\w*|predict\w*|"
+                    r"appl\w*|treat\w*|cover\w*|span\w*|involv\w*|depend\w*|correspond\w*|"
+                    r"remain\w*|grow\w*|scal\w*|hold\w*|reach\w*|"
+                    r"shows?|achiev\w*|requires?|reduc\w*|increas\w*|outperform\w*|uses?|used|"
+                    r"allow\w*|enabl\w*|perform\w*|equal\w*|yield\w*|exceed\w*|improv\w*)\b", re.I)
+
+
+def _self_contained(clause):
+    """子句能否独立成断言：够长、有谓语、以主语性成分开头。"""
+    c = clause.strip()
+    if len(c) < 35:
+        return False
+    if not FINITE.search(c):
+        return False
+    return bool(re.match(r"^(the|a|an|this|these|those|its|their|our|we|it|all|each|both|[A-Z])", c))
+
+
+def split_compound(sentence):
+    """把一个复合句拆成各自可独立判断的子句；任一部分不自足就整句返回。
+    只做"不改变语序、不拼接"的切分，保证每段都能在原文里逐字找到。"""
+    sent = sentence.strip()
+    parts = [p.strip(" ,") for p in CLAUSE_SPLIT.split(sent) if p.strip(" ,")]
+    if len(parts) < 2:
+        return [sent]
+    if not all(_self_contained(p) for p in parts):
+        return [sent]
+    return parts
+
+
+def extract_claims(units, max_claims=20, min_score=0.4):
+    cands = []
+    for u in units:
+        for sent in split_sentences(u["text"]):
+            if not is_claim_like(sent) or looks_citation(sent):
+                continue
+            clauses = split_compound(sent)
+            for k, s in enumerate(clauses):
+                sc = score_claim(s, u.get("section", ""))
+                if sc < min_score:
+                    continue
+                cands.append({"text": s, "source_span": u["id"], "section": u.get("section"),
+                              "clause_index": k, "clause_count": len(clauses),
+                              "priority": sc + (0.05 if len(clauses) > 1 else 0.0)})
+    cands.sort(key=lambda c: -c["priority"])
+    seen, out = set(), []
+    for c in cands:
+        key = re.sub(r"\W+", "", c["text"].lower())[:80]
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(c)
+        if len(out) >= max_claims:
+            break
+    return out

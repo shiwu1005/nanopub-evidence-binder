@@ -1,0 +1,10 @@
+{
+  "_note": "对照词典：同一族里互斥的对象。断言说 A 家族的某一个，引文里只出现同族另一个时不判支持。可按领域增补，不加也能跑。",
+  "materials": ["graphene", "silicon", "germanium", "gaas", "inp", "gan", "mos2", "perovskite", "silicon-on-insulator"],
+  "devices": ["photodetector", "photodiode", "transistor", "modulator", "laser", "waveguide", "led"],
+  "architectures": ["transformer", "lstm", "gru", "cnn", "rnn", "mlp", "resnet", "bert", "gpt"],
+  "datasets": ["imagenet", "cifar", "mnist", "squad", "glue", "wmt", "conll", "ms marco", "lambada"],
+  "tasks": ["translation", "summarization", "classification", "segmentation", "detection", "regression"],
+  "metrics": ["bleu", "accuracy", "f1", "perplexity", "auc", "map", "wer", "rouge"],
+  "languages": ["english", "german", "french", "chinese", "japanese", "spanish", "russian"]
+}

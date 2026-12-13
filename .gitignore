@@ -1,0 +1,7 @@
+﻿*.json.tmp
+tests/_tmp_*
+tests/evaluation.json
+tests/mutation.json
+tests/calibration.json
+tests/vectorization.json
+__pycache__/
