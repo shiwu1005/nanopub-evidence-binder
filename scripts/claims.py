@@ -37,7 +37,9 @@ INTRO_HINT = re.compile(r"introduction|background|related", re.I)
 def load_claims_file(path):
     """外部断言文件：每行一句，或每行一个 JSON（取 text 字段）。空行与坏行跳过。"""
     out = []
-    with open(path, "r", encoding="utf-8", errors="replace") as fh:
+    # utf-8-sig：Windows 上记事本/PowerShell 另存的断言文件常带 BOM，
+    # 用 utf-8 读会把 \ufeff 留在第一条断言开头（词面重合与实体匹配都会受影响）。
+    with open(path, "r", encoding="utf-8-sig", errors="replace") as fh:
         for line in fh:
             line = line.strip()
             if not line:
