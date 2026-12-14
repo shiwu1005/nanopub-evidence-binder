@@ -40,7 +40,20 @@ def load_claims_file(path):
     # utf-8-sig：Windows 上记事本/PowerShell 另存的断言文件常带 BOM，
     # 用 utf-8 读会把 \ufeff 留在第一条断言开头（词面重合与实体匹配都会受影响）。
     with open(path, "r", encoding="utf-8-sig", errors="replace") as fh:
-        for line in fh:
+        text = fh.read()
+    if text.lstrip().startswith("["):          # .json 数组形式（平台预检不收 .jsonl）
+        try:
+            rows = json.loads(text)
+        except json.JSONDecodeError:
+            rows = []
+        out = []
+        for item in rows if isinstance(rows, list) else []:
+            value = item.get("text") if isinstance(item, dict) else item
+            if str(value or "").strip():
+                out.append(str(value).strip())
+        return out
+    if True:
+        for line in text.splitlines():
             line = line.strip()
             if not line:
                 continue

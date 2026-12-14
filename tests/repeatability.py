@@ -77,7 +77,7 @@ def main():
     shutil.rmtree(base, ignore_errors=True)
     os.makedirs(base)
     pdf_argv = ["--text", PDF, "--paper-id", "doi:10.1038/nphoton.2010.40",
-                "--claims", os.path.join(HERE, "gold-nphoton.jsonl")] if PDF else None
+                "--claims", os.path.join(HERE, "gold-nphoton.json")] if PDF else None
     cases = [("extract-arxiv", ["--text", os.path.join(HERE, "fixtures", "attention.txt"),
                                 "--paper-id", "arxiv:1706.03762"], None)]
     if PDF:

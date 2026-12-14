@@ -157,6 +157,13 @@ python scripts/run.py --input /input --out /app/output
 设置 `EMBED_API_BASE` / `EMBED_API_KEY` / `EMBED_MODEL` 后自动切换到远端 embedding，
 `result.json` 的 `retrieval_mode` 会如实标注所用方式。
 
+**环境与安装**：Python 3.8+（`ast.parse(feature_version=(3,8))` 对全部脚本做过语法检查）。
+没有安装步骤——把本目录放在任意路径即可运行：脚本之间用相对 `scripts/` 引用，
+不写死绝对路径，也不读用户目录。`pdftotext` 可选（没有时自动用内置解析器），
+`NANOPUB_PDF_LAYER=auto|poppler|builtin` 可指定抽取层，实际用哪层写在
+`result.json` 的 `papers[].paper.meta.text_extractor`。
+入口 `scripts/run.py`；输出契约 `schema/record.schema.json`；标注样例 `tests/gold-*.json`（7 组 72 条）。
+
 ## 判定与阈值
 
 规则、阈值、标定方法与已知失效模式见 [RULES.md](./RULES.md)；

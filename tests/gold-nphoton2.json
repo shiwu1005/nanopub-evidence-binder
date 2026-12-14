@@ -1,0 +1,42 @@
+[
+ {
+  "text": "The photocurrent is generated in narrow regions of about 0.2 um next to the electrode/graphene interfaces.",
+  "expect": "supported"
+ },
+ {
+  "text": "The interdigitated electrodes are spaced 1 um apart with a finger width of 250 nm.",
+  "expect": "supported"
+ },
+ {
+  "text": "The external responsivity at zero source-drain bias is 1.5 mA/W.",
+  "expect": "supported"
+ },
+ {
+  "text": "The active detector area is 6x6 um.",
+  "expect": "supported"
+ },
+ {
+  "text": "The operational wavelength range of the photodetector spans 300 nm to 6 um.",
+  "expect": "supported"
+ },
+ {
+  "text": "The external responsivity at zero source-drain bias is 1.5 A/W.",
+  "expect": "not_supported"
+ },
+ {
+  "text": "The photocurrent is generated in narrow regions of about 2 um next to the electrode/graphene interfaces.",
+  "expect": "not_supported"
+ },
+ {
+  "text": "The potential difference induced in the channel by the titanium and palladium doping is about 500 meV.",
+  "expect": "not_supported"
+ },
+ {
+  "text": "The bandwidth is limited by the carrier transit time rather than by the RC constant of the device.",
+  "expect": "not_supported"
+ },
+ {
+  "text": "The active detector area is 60x60 um.",
+  "expect": "not_supported"
+ }
+]

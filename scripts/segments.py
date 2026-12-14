@@ -523,6 +523,21 @@ def save_jsonl(rows, path):
             fh.write(json.dumps(r, ensure_ascii=False) + "\n")
 
 
+def load_rows(path):
+    """读标注/数据行：`.json` 是对象数组，`.jsonl` 是每行一个对象，两种都吃。
+
+    平台预检不收 `.jsonl`，标注数据因此改成 `.json`；读取端同时兼容，
+    免得旧数据（包括运行产物 spans-*.jsonl）读不了。
+    """
+    with open(path, "r", encoding="utf-8-sig", errors="replace") as fh:
+        text = fh.read().strip()
+    if not text:
+        return []
+    if text.startswith("["):
+        return json.loads(text)
+    return [json.loads(line) for line in text.splitlines() if line.strip()]
+
+
 def load_jsonl(path):
     out = []
     with open(path, "r", encoding="utf-8") as fh:

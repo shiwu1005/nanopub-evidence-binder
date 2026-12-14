@@ -1,0 +1,42 @@
+[
+ {
+  "text": "The invariant MACE (L = 0) is close to 10 times faster than BOTNet and NequIP.",
+  "expect": "supported"
+ },
+ {
+  "text": "State-of-the-art results on the 3BPA benchmark were reached after 30 mins of training on NVIDIA A100 GPUs.",
+  "expect": "supported"
+ },
+ {
+  "text": "The model reaches state-of-the-art accuracy on the rMD17, 3BPA, and AcAc benchmark tasks.",
+  "expect": "supported"
+ },
+ {
+  "text": "Using many message passing iterations significantly increased the receptive field of the network.",
+  "expect": "supported"
+ },
+ {
+  "text": "The invariant MACE (L = 0) is close to 100 times faster than BOTNet and NequIP.",
+  "expect": "not_supported"
+ },
+ {
+  "text": "State-of-the-art results on the 3BPA benchmark were reached after 30 hours of training on NVIDIA A100 GPUs.",
+  "expect": "not_supported"
+ },
+ {
+  "text": "The invariant MACE (L = 0) is slower than BOTNet and NequIP.",
+  "expect": "not_supported"
+ },
+ {
+  "text": "The model reaches state-of-the-art accuracy on the ImageNet benchmark task.",
+  "expect": "not_supported"
+ },
+ {
+  "text": "Using many message passing iterations decreased the receptive field of the network.",
+  "expect": "not_supported"
+ },
+ {
+  "text": "State-of-the-art results on the rMD17 benchmark were reached after 30 mins of training on NVIDIA V100 GPUs.",
+  "expect": "not_supported"
+ }
+]

@@ -1,0 +1,42 @@
+[
+ {
+  "text": "The Transformer (big) model achieves 28.4 BLEU on the WMT 2014 English-to-German translation task, improving over the previous best results by more than 2 BLEU.",
+  "expect": "supported"
+ },
+ {
+  "text": "On the WMT 2014 English-to-French translation task, the big model achieves 41.8 BLEU, establishing a new single-model state-of-the-art.",
+  "expect": "supported"
+ },
+ {
+  "text": "Training of the big Transformer model took 3.5 days on 8 P100 GPUs.",
+  "expect": "supported"
+ },
+ {
+  "text": "Self-attention layers connect all positions with a constant number of sequentially executed operations, whereas a recurrent layer requires O(n) sequential operations.",
+  "expect": "supported"
+ },
+ {
+  "text": "The encoder is composed of a stack of 6 identical layers.",
+  "expect": "supported"
+ },
+ {
+  "text": "The Transformer achieves 45.0 BLEU on the WMT 2014 English-to-German translation task.",
+  "expect": "not_supported"
+ },
+ {
+  "text": "The base Transformer model uses 16 attention heads.",
+  "expect": "not_supported"
+ },
+ {
+  "text": "The model was trained for 30 days on 8 GPUs.",
+  "expect": "not_supported"
+ },
+ {
+  "text": "The big model was trained for 3.5 days on 8 V100 GPUs.",
+  "expect": "not_supported"
+ },
+ {
+  "text": "Self-attention layers are slower than recurrent layers in terms of computational complexity.",
+  "expect": "not_supported"
+ }
+]

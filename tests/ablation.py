@@ -10,15 +10,16 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
+import segments
 
 SETS = [
-    ("attention", "attention.txt", "gold-attention.jsonl"),
-    ("nphoton", "nphoton-default.txt", "gold-nphoton.jsonl"),
-    ("nphoton2", "nphoton-default.txt", "gold-nphoton2.jsonl"),
-    ("units", "nphoton-default.txt", "gold-units.jsonl"),
-    ("gpt3", "gpt3.txt", "gold-gpt3.jsonl"),
-    ("vit", "vit-excerpt.txt", "gold-vit.jsonl"),
-    ("mace", "mace-excerpt.txt", "gold-mace.jsonl"),
+    ("attention", "attention.txt", "gold-attention.json"),
+    ("nphoton", "nphoton-default.txt", "gold-nphoton.json"),
+    ("nphoton2", "nphoton-default.txt", "gold-nphoton2.json"),
+    ("units", "nphoton-default.txt", "gold-units.json"),
+    ("gpt3", "gpt3.txt", "gold-gpt3.json"),
+    ("vit", "vit-excerpt.txt", "gold-vit.json"),
+    ("mace", "mace-excerpt.txt", "gold-mace.json"),
 ]
 
 
@@ -31,8 +32,7 @@ def run_eval():
     for name, text, gold in SETS:
         spans = segments.make_spans(segments.segment(
             segments.load_text(os.path.join(HERE, "fixtures", text))))
-        with open(os.path.join(HERE, gold), encoding="utf-8") as fh:
-            items = [json.loads(l) for l in fh if l.strip()]
+        items = segments.load_rows(os.path.join(HERE, gold))
         for it in items:
             v = cm.judge(it["text"], cm.retrieve_rank(it["text"], spans) if hasattr(cm, "retrieve_rank") else None, None) \
                 if False else None
@@ -49,8 +49,7 @@ def score():
     for name, text, gold in SETS:
         spans = segments.make_spans(segments.segment(
             segments.load_text(os.path.join(HERE, "fixtures", text))))
-        with open(os.path.join(HERE, gold), encoding="utf-8") as fh:
-            rows = [json.loads(l) for l in fh if l.strip()]
+        rows = segments.load_rows(os.path.join(HERE, gold))
         rec = runner.build_record("x", {"id": "x"}, [], spans, 0,
                                   {"high": 0.38, "low": 0.20, "lex_min": 0.40},
                                   mode="assign", external=[r["text"] for r in rows])

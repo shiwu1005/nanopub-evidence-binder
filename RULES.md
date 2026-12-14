@@ -215,7 +215,7 @@ TP 11、FP 1、TN 11、FN 1 → precision 0.917、recall 0.917、准确率 0.917
 
 ### 5.14.1 单位换算的标注结果
 
-新增 `tests/gold-units.jsonl`（12 条）：6 条把论文里的量换成等价单位写法、6 条故意换错单位或量级。
+新增 `tests/gold-units.json`（12 条）：6 条把论文里的量换成等价单位写法、6 条故意换错单位或量级。
 判定分别应为 supported / not_supported。结果：真 6/6、假 6/6。
 
 七组合计 72 条：TP 33、FP 0、FN 1、TN 38 → precision 1.00、recall 0.97、准确率 0.986。
@@ -854,7 +854,7 @@ requires …`）。pdftotext 把标题和正文连成了一行，无法在不猜
 
 ```bash
 python scripts/run.py ... --tau-high 0.42 --tau-low 0.22
-python scripts/calibrate.py --text paper.txt --gold tests/gold-attention.jsonl
+python scripts/calibrate.py --text paper.txt --gold tests/gold-attention.json
 ```
 
 标定脚本只用于排除明显错误阈值；样本量小，报告里的 acc/precision 不可当作评测成绩。

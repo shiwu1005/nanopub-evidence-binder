@@ -16,19 +16,19 @@ import segments
 import run as runner
 
 SETS = [
-    ("arXiv:1706.03762", "fixtures/attention.txt", "gold-attention.jsonl"),
-    ("Nature Photonics 10.1038/nphoton.2010.40", "fixtures/nphoton-default.txt", "gold-nphoton.jsonl"),
-    ("Nature Photonics 补充 10 条（独立标注）", "fixtures/nphoton-default.txt", "gold-nphoton2.jsonl"),
-    ("Nature Photonics 单位换算 12 条", "fixtures/nphoton-default.txt", "gold-units.jsonl"),
-    ("arXiv:2005.14165 (held-out)", "fixtures/gpt3.txt", "gold-gpt3.jsonl"),
-    ("ViT 摘录 arXiv:2010.11929（外部论文）", "fixtures/vit-excerpt.txt", "gold-vit.jsonl"),
-    ("MACE 摘录 arXiv:2206.07697（化学/材料）", "fixtures/mace-excerpt.txt", "gold-mace.jsonl"),
+    ("arXiv:1706.03762", "fixtures/attention.txt", "gold-attention.json"),
+    ("Nature Photonics 10.1038/nphoton.2010.40", "fixtures/nphoton-default.txt", "gold-nphoton.json"),
+    ("Nature Photonics 补充 10 条（独立标注）", "fixtures/nphoton-default.txt", "gold-nphoton2.json"),
+    ("Nature Photonics 单位换算 12 条", "fixtures/nphoton-default.txt", "gold-units.json"),
+    ("arXiv:2005.14165 (held-out)", "fixtures/gpt3.txt", "gold-gpt3.json"),
+    ("ViT 摘录 arXiv:2010.11929（外部论文）", "fixtures/vit-excerpt.txt", "gold-vit.json"),
+    ("MACE 摘录 arXiv:2206.07697（化学/材料）", "fixtures/mace-excerpt.txt", "gold-mace.json"),
 ]
 
 
 def evaluate(text_path, gold_path):
     spans = segments.make_spans(segments.segment(segments.load_text(text_path)))
-    gold = [json.loads(l) for l in open(gold_path, encoding="utf-8") if l.strip()]
+    gold = segments.load_rows(gold_path)
     rec = runner.build_record("eval", {"id": "x", "title": ""}, [], spans,
                              0, {"high": 0.38, "low": 0.20, "lex_min": 0.40}, mode="assign",
                              external=[g["text"] for g in gold])

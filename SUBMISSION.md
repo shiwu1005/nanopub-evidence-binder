@@ -163,6 +163,16 @@ python scripts/run.py --input /input --out /app/output
 3. 官方固定案例上的实跑：输入适配已就绪，仍未在平台给的 3 个案例上跑过（本地只用模拟的 `case.json` 验过契约）。
 4. 公开仓库已建并推送（见文首链接与 `GITHUB_URL.txt`）；仓库内 50 个文本文件，与提交包一致。
 
+## 提交包的形式约束（平台预检口径）
+
+平台预检按文件类型收包，实测**拒收 `.jsonl` 与 `.gitignore`**（返回 "unsupported Skill resource"），
+其余 `.md` / `.py` / `.json` / `.txt` 通过。因此：
+
+- 7 组标注数据用 `.json`（对象数组）而不是 `.jsonl`；读取端 `segments.load_rows` 两种都吃，
+  运行产物里的 `spans-*.jsonl` 不受影响（那是输出，不随包提交）；
+- `.gitignore` 只留在仓库里，不进提交包；
+- 提交包 = 仓库 `main` 除 `.gitignore` 外的 **49 个文件**，单个 ≤500KB、合计约 729KB（题面限 50 个 / 2MB）。
+
 ## 打包前自检（给复核的人）
 
 ```bash

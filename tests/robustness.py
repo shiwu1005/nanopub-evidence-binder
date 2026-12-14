@@ -18,20 +18,19 @@ import retrieve
 import claims as cm
 
 SETS = [
-    ("attention", "attention.txt", "gold-attention.jsonl"),
-    ("nphoton", "nphoton-default.txt", "gold-nphoton.jsonl"),
-    ("nphoton2", "nphoton-default.txt", "gold-nphoton2.jsonl"),
-    ("units", "nphoton-default.txt", "gold-units.jsonl"),
-    ("gpt3", "gpt3.txt", "gold-gpt3.jsonl"),
-    ("vit", "vit-excerpt.txt", "gold-vit.jsonl"),
-    ("mace", "mace-excerpt.txt", "gold-mace.jsonl"),
+    ("attention", "attention.txt", "gold-attention.json"),
+    ("nphoton", "nphoton-default.txt", "gold-nphoton.json"),
+    ("nphoton2", "nphoton-default.txt", "gold-nphoton2.json"),
+    ("units", "nphoton-default.txt", "gold-units.json"),
+    ("gpt3", "gpt3.txt", "gold-gpt3.json"),
+    ("vit", "vit-excerpt.txt", "gold-vit.json"),
+    ("mace", "mace-excerpt.txt", "gold-mace.json"),
 ]
 TAUS = {"high": 0.38, "low": 0.20, "lex_min": 0.40}
 
 
 def load(name):
-    with open(os.path.join(HERE, name), encoding="utf-8") as fh:
-        return [json.loads(l) for l in fh if l.strip()]
+    return segments.load_rows(os.path.join(HERE, name))
 
 
 # ---- 改写不变性：同一个意思换个说法，结论不该变 ----
@@ -68,12 +67,12 @@ PARAPHRASE = [
 ]
 
 PARA_SRC = {
-    "The best model reaches 88.55% top-1 accuracy on ImageNet.": ("vit-excerpt.txt", "gold-vit.jsonl"),
-    "All models were trained on TPUv3 hardware.": ("vit-excerpt.txt", "gold-vit.jsonl"),
-    "The photodetector has a 3 dB bandwidth of 16 GHz.": ("nphoton-default.txt", "gold-nphoton.jsonl"),
-    "GPT-3 is an autoregressive language model with 175 billion parameters.": ("gpt3.txt", "gold-gpt3.jsonl"),
+    "The best model reaches 88.55% top-1 accuracy on ImageNet.": ("vit-excerpt.txt", "gold-vit.json"),
+    "All models were trained on TPUv3 hardware.": ("vit-excerpt.txt", "gold-vit.json"),
+    "The photodetector has a 3 dB bandwidth of 16 GHz.": ("nphoton-default.txt", "gold-nphoton.json"),
+    "GPT-3 is an autoregressive language model with 175 billion parameters.": ("gpt3.txt", "gold-gpt3.json"),
     "The model reaches state-of-the-art accuracy on the rMD17, 3BPA and AcAc benchmarks.":
-        ("mace-excerpt.txt", "gold-mace.jsonl"),
+        ("mace-excerpt.txt", "gold-mace.json"),
 }
 
 
@@ -111,7 +110,7 @@ def extraction_recall():
                 return True
         return False
 
-    items = load("gold-vit.jsonl")
+    items = load("gold-vit.json")
     gold = [i["text"] for i in items]
     hit = [g for g in gold if covered(g)]
     # 断言是按原句改写来的，逐字覆盖必然偏低；更公平的是"数值是否都抽到了"：
