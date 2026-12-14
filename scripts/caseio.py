@@ -359,6 +359,121 @@ def paper_meta(text, given=None):
     return meta
 
 
+# 全大写标题、字间丢空格的标题，在 PDF 字体层里很常见；直接用会把 "QLORA:EfficientFinetuningof"
+# 这种串进 provenance，看起来就像来源元数据是坏的。
+SMALL_WORDS = {"a", "an", "the", "of", "for", "and", "or", "in", "on", "to", "with", "from",
+               "by", "at", "as", "via", "is", "are", "be", "not", "into", "over", "under"}
+KEEP_CAPS = {"viT", "ViT", "GPT", "LLM", "LLMs", "CNN", "CNNs", "GPU", "GPUs", "TPU", "TPUs",
+             "BERT", "CLIP", "ReAct", "LoRA", "QLoRA", "SOTA", "API", "APIs", "AI", "ML", "NLP",
+             "RL", "RLHF", "PPO", "SFT", "RAG", "MCP", "ARM", "DSH", "OCR", "PDF", "JSON", "YAML"}
+
+
+def fix_spacing(text):
+    """把字体层丢掉的空格补回来：小写接大写、字母接数字、冒号后接字母。
+
+    "16x16" 里的 x 是乘号，不是词边界，不能被拆成 "16 X 16"。
+    """
+    s = str(text or "")
+    # 字母级字距（"R E A C T"）：先把连续的单个大写字母粘回去，否则标题会是 "R E A C T"
+    s = re.sub(r"\b[A-Z](?:\s+[A-Z]){1,}\b",
+               lambda m: re.sub(r"\s+", "", m.group(0)), s)
+    s = re.sub(r"(?<=\d)[xX\u00d7](?=\d)", "@X@", s)      # 先保护 16x16
+    s = re.sub(r"([a-z])([A-Z])", r"\1 \2", s)
+    s = re.sub(r"([A-Za-z])(\d)", r"\1 \2", s)
+    s = re.sub(r"(\d)([A-Za-z])", r"\1 \2", s)
+    s = re.sub(r"([:;,.!?])([A-Za-z])", r"\1 \2", s)
+    s = s.replace("@X@", "x")
+    # 粘连的长单词：在常见虚词前补空格（"FinetuningofQuantized" -> "Finetuning of Quantized"）
+    s = re.sub(r"([a-z]{5,})(of|in|on|for|and|with|to|the|from|by)(?=[A-Z])",
+               lambda m: m.group(1) + " " + m.group(2), s)
+    s = re.sub(r"\s{2,}", " ", s).strip()
+    return s
+
+
+TITLE_BOILER = re.compile(r"(?i)published as|preprint|under review|arxiv:|conference on|proceedings|"
+                          r"iclr|neurips|icml|aaai|acl 20|copyright|all rights reserved|"
+                          r"correspondence|equal contribution|open ai|\[cs\.|doi:|https?://")
+
+
+def dehyphenate(text):
+    """把断行连字符拼回去：'Lan-\nGuage' -> 'Language'，只处理小写-小写这种明确情形。"""
+    return re.sub(r"([a-z])-\s*\n\s*([a-z])", r"\1\2", str(text or ""))
+
+
+def title_quality(t):
+    """标题候选打分：0 表示不能用。"""
+    t = (t or "").strip()
+    if not (15 <= len(t) <= 220):
+        return 0
+    if TITLE_BOILER.search(t):
+        return 0
+    words = t.split()
+    if len(words) < 3:
+        return 0
+    letters = sum(1 for c in t if c.isalpha())
+    if letters < 12 or letters / float(len(t)) < 0.55:
+        return 0
+    if sum(1 for w in words if len(w) == 1) >= 3:
+        return 0
+    score = min(len(words), 14)
+    if t.endswith("."):
+        score -= 4
+    if t[:1].isupper():
+        score += 2
+    return score
+
+
+def pick_title(font_title, text):
+    """字体层标题优先；不合格再按正文行序取第一个合格的。"""
+    for cand in [fix_spacing(dehyphenate(font_title))]:
+        if title_quality(cand):
+            return cand
+    for line in (text or "").splitlines()[:40]:
+        cand = re.sub(r"\s+", " ", dehyphenate(line)).strip()
+        if title_quality(cand):
+            return cand
+    return fix_spacing(font_title or "")
+
+
+def normalize_title(title, text=""):
+    """标题规整：全大写转 Title Case、补空格；坏到读不通就用正文首行兜底。"""
+    t = fix_spacing(title or "").strip()
+    if not t:
+        return t
+    letters = [c for c in t if c.isalpha()]
+    upper_ratio = (sum(1 for c in letters if c.isupper()) / float(len(letters))) if letters else 0.0
+    if upper_ratio > 0.75 and len(letters) > 12:
+        words = []
+        for i, w in enumerate(t.split()):
+            bare = re.sub(r"[^A-Za-z]", "", w)
+            if bare and bare.upper() in {k.upper() for k in KEEP_CAPS}:
+                words.append(w)
+                continue
+            low = w.lower()
+            if i > 0 and low.strip(":;,") in SMALL_WORDS:
+                words.append(low)
+            else:
+                words.append(low[:1].upper() + low[1:] if low else low)
+        t = " ".join(words)
+    # 兜底：标题里单词平均长度过短（字体层丢了大量字符）时，用正文首个成句的短行
+    words = t.split()
+    isolated = sum(1 for w in words if len(re.sub(r"[^A-Za-z]", "", w)) == 1)
+    if words and (sum(len(w) for w in words) / float(len(words)) < 3.2 or isolated >= 2) and text:
+        boiler = re.compile(r"(?i)published as|preprint|under review|arxiv:|conference on|proceedings|"
+                            r"iclr|neurips|icml|aaai|acl 20|copyright|all rights reserved|"
+                            r"correspondence|equal contribution")
+        for line in (text or "").splitlines()[:60]:
+            cand = re.sub(r"\s+", " ", line).strip()
+            if not (15 <= len(cand) <= 200 and len(cand.split()) >= 3):
+                continue
+            if cand.endswith(".") or boiler.search(cand):
+                continue
+            if sum(1 for w in cand.split() if w[:1].isupper()) < 2:
+                continue
+            return cand
+    return t
+
+
 def _normalize_claims(raw):
     out = []
     for item in raw or []:

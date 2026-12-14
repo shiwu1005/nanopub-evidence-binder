@@ -27,6 +27,37 @@ python3 /skills/weekly-skill/scripts/run.py --input /input --out /app/output
 - 只要 `--out` 目录里出现 `result.json` 就算跑通；即使原文解析失败，也会写出带
   `errors`/`warnings` 的 `result.json`，不会静默退出。
 
+**没有 shell / 不能执行脚本时**（只能读写文件的情况）：按下面的最小形状手写
+`/app/output/result.json`，字段名必须一致，值按原文逐条填；拿不准的写 `insufficient`
+并在 `questions` 里说明为什么，不要编。其余产物（`report.md`、`nanopubs.jsonld`）可以后补，
+但 `result.json` 必须在。
+
+```json
+{
+  "case_id": "取自 /input/case.json 的 case_id；没有就写 input",
+  "status": "complete | partial | failed",
+  "papers": [{
+    "paper": {"id": "论文 id", "title": "标题", "meta": {"authors": ["..."], "year": "2020",
+               "doi": "...", "version": null, "missing": ["version"]}},
+    "claims": [{
+      "claim_id": "c001", "text": "原文里的一句断言",
+      "status": "supported | insufficient | contradicted | numeric_mismatch | unit_mismatch | weak_support",
+      "confidence": 0.85, "reason": "为什么这么判，一句话",
+      "evidence": [{"span_id": "b0009-s03", "page": 3, "section": "Results",
+                    "quote": "支撑它的原文片段（逐字）", "score": 1.0}],
+      "checks": {"numbers_missing": [], "polarity_same": true, "unit_conflicts": [],
+                 "entity_missing": [], "overlap": 1.0, "verbatim": true},
+      "explain": ["词面重合 1.00", "=> supported（逐字命中）"]
+    }],
+    "stats": {"claims": 1, "spans": 0, "blocks": 0, "mode": "extract", "by_status": {"supported": 1}}
+  }],
+  "sources": [{"id": "论文 id", "title": "标题"}],
+  "uncertainty": {"by_status": {"supported": 1}, "needs_human": 0},
+  "warnings": [], "errors": [],
+  "stats": {"papers": 1, "claims": 1, "questions": 0, "elapsed_s": 0}
+}
+```
+
 ## 什么时候用
 
 - 需要把一篇论文的结论整理成可机器读取、可回溯的断言集合；

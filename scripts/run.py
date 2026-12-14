@@ -471,8 +471,15 @@ def main():
         used_ids[pid] = used_ids.get(pid, 0) + 1
         if used_ids[pid] > 1:                       # 同一篇论文在案例里出现两次时避免 urn 撞车
             pid = "%s-%d" % (pid, used_ids[pid])
+        raw_title = meta.get("title") or job.get("title") or ""
+        if str(job.get("path") or "").lower().endswith(".pdf") and not job.get("title"):
+            raw_title = caseio.pick_title(raw_title, text)
+        title_fixed = caseio.normalize_title(raw_title, text)
+        if title_fixed and title_fixed != (meta.get("title") or ""):
+            meta["title_raw"] = meta.get("title")
+            meta["title"] = title_fixed
         paper = {"id": pid,
-                 "title": meta["title"] or job.get("title") or "",
+                 "title": title_fixed or job.get("title") or "",
                  "meta": meta}
         blocks = segments.segment(text)
         if bm_fp:

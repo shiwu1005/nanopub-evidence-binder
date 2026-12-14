@@ -102,6 +102,7 @@ def _plausible_heading(num, title):
 
 
 def segment(text, min_chars=40):
+    text = re.sub(r"([a-z])-\s*\n\s*([a-z])", r"\1\2", text or "")   # 断行连字符拼回
     text = normalize_text(text)
     blocks = []
     section = "front"

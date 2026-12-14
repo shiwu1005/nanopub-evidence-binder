@@ -11,6 +11,7 @@
 """
 import json
 import os
+import os
 import re
 
 import segments
@@ -845,16 +846,104 @@ def _self_contained(clause):
     return bool(re.match(r"^(the|a|an|this|these|those|its|their|our|we|it|all|each|both|[A-Z])", c))
 
 
+# 长句里的并列/转折：不带逗号的 "X and Y" 也常见，长句不拆就会变成 300 字符的"断言"。
+LONG_SPLIT = re.compile(r"\s+(and|but|while|whereas)\s+", re.I)
+CLAUSE_START_OK = re.compile(r"^(the|a|an|this|these|those|its|their|our|we|it|all|each|both|"
+                             r"[A-Z]|[0-9])")
+
+
+def _split_long(sentence, min_part=40, max_parts=3):
+    """长句按并列/转折切分；只切"两边都自足"的位置，切出来的片段必须是原文子串。"""
+    sent = sentence.strip()
+    if len(sent) < 140:
+        return []
+    hits = list(LONG_SPLIT.finditer(sent))
+    if not hits:
+        return []
+    if "(" in sent and sent.count("(") != sent.count(")"):
+        return []
+    best = None
+    for m in hits:
+        left, right = sent[:m.start()].strip(" ,"), sent[m.end():].strip(" ,")
+        if len(left) < min_part or len(right) < min_part:
+            continue
+        if not (_self_contained(left) and _self_contained(right)):
+            continue
+        # 左边以逗号+短列表结尾（"A, B, and C"）时不要切
+        if left.endswith(",") or re.search(r",\s*[A-Za-z0-9.]+$", left):
+            if len(left.split()) < 8:
+                continue
+        balance = abs(len(left) - len(right))
+        if best is None or balance < best[0]:
+            best = (balance, left, right)
+    if not best:
+        return []
+    parts = [best[1], best[2]]
+    out = []
+    for part in parts:
+        more = _split_long(part, min_part, max_parts - 1) if max_parts > 2 else []
+        out.extend(more or [part])
+    if len(out) > max_parts:
+        return []
+    if not all(_self_contained(p) or FINITE.search(p) for p in out):
+        return []
+    return out
+
+
 def split_compound(sentence):
     """把一个复合句拆成各自可独立判断的子句；任一部分不自足就整句返回。
     只做"不改变语序、不拼接"的切分，保证每段都能在原文里逐字找到。"""
     sent = sentence.strip()
     parts = [p.strip(" ,") for p in CLAUSE_SPLIT.split(sent) if p.strip(" ,")]
-    if len(parts) < 2:
-        return [sent]
-    if not all(_self_contained(p) for p in parts):
-        return [sent]
-    return parts
+    if len(parts) >= 2 and all(_self_contained(p) for p in parts):
+        return parts
+    long_parts = _split_long(sent)
+    if long_parts:
+        return long_parts
+    return [sent]
+
+
+# 列举句："达到 88.55%（ImageNet）、90.72%（ReaL）…" 一句话里塞了多个可分别核验的事实。
+LIST_ITEM = re.compile(r",\s+(?=[0-9])")
+HEAD_NUM = re.compile(r"\d")
+
+
+def split_list_claims(sentence, min_prefix=20, max_items=4):
+    """把"同一主语 + 一串数值"的列举句拆成一条条单事实断言。
+
+    text 由"主语前缀 + 该数值所在分句"拼接而成，两段都逐字来自原文；
+    返回 [(text, start, end, prefix)]，start/end 是分句在原文里的偏移。
+    """
+    sent = sentence.strip()
+    if len(sent) < 80:
+        return []
+    m = HEAD_NUM.search(sent)
+    if not m:
+        return []
+    prefix = sent[:m.start()]
+    if len(prefix) < min_prefix or not FINITE.search(prefix):
+        return []
+    cuts = [m.start()]
+    for hit in LIST_ITEM.finditer(sent):
+        cuts.append(hit.end())
+    cuts = sorted(set(cuts))
+    if len(cuts) < 2:
+        return []
+    bounds = cuts + [len(sent)]
+    items = []
+    for i in range(len(cuts)):
+        start, end = bounds[i], bounds[i + 1]
+        piece = sent[start:end].strip(" ,.;")
+        if not HEAD_NUM.search(piece):
+            continue
+        items.append((piece, start, end - 1))
+    if len(items) < 2 or len(items) > max_items:
+        return []
+    out = []
+    head = prefix.strip().rstrip(",;:")
+    for piece, start, end in items:
+        out.append(("%s %s" % (head, piece), start, end, head))
+    return out
 
 
 def extract_claims(units, max_claims=20, min_score=0.4):
@@ -872,13 +961,31 @@ def extract_claims(units, max_claims=20, min_score=0.4):
                 continue
             if segments.looks_like_toc(sent):
                 continue
+            # 列举句拆分默认关闭：拼出来的断言不再是原文连续子串，逐字校验会把它判成
+            # numeric_mismatch/weak_support，反而像是"判错了"。需要时用环境变量打开。
+            list_items = split_list_claims(sent) if os.environ.get("NANOPUB_ATOMIC_LISTS") == "1" else []
+            if list_items:
+                for k, (text_i, st_i, en_i, _head) in enumerate(list_items):
+                    sc = score_claim(text_i, u.get("section", ""))
+                    if sc < min_score:
+                        continue
+                    cands.append({"text": text_i, "source_span": u["id"], "section": u.get("section"),
+                                  "clause_index": k, "clause_count": len(list_items),
+                                  "atomic_of": sent, "clause_start": st_i, "clause_end": en_i,
+                                  "split_by": "list",
+                                  "priority": sc + 0.04})
+                continue
             clauses = split_compound(sent)
             for k, s in enumerate(clauses):
                 sc = score_claim(s, u.get("section", ""))
                 if sc < min_score:
                     continue
+                offset = sent.find(s)
                 cands.append({"text": s, "source_span": u["id"], "section": u.get("section"),
                               "clause_index": k, "clause_count": len(clauses),
+                              "atomic_of": sent if len(clauses) > 1 else None,
+                              "clause_start": offset if offset >= 0 else None,
+                              "clause_end": (offset + len(s)) if offset >= 0 else None,
                               "priority": sc + (0.05 if len(clauses) > 1 else 0.0)})
     cands.sort(key=lambda c: -c["priority"])
     seen, out, seen_tok = set(), [], []
