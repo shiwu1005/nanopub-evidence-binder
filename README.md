@@ -71,6 +71,7 @@ python tests/run_all.py        # 一次跑完全部自检
 | `tests/` | 16 个自检脚本、7 组标注（72 条，`tests/gold.json`）、5 份论文文本夹具 |
 | `EXAMPLES.md` | 三例实际输出（真实 PDF 页码 / 纯文本 / 证据不足），含可重跑命令 |
 | `EVIDENCE.md` | 评分维度 → 证据对照表，每条都指到可重跑的脚本 |
+| `BENCH.md` | 6 篇真实 arXiv PDF 的跑测：断言数、页锚点、判定分布、耗时 |
 
 ## 使用增益（可复现对照）
 

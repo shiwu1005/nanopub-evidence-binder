@@ -384,7 +384,7 @@ def fix_spacing(text):
     s = re.sub(r"([:;,.!?])([A-Za-z])", r"\1 \2", s)
     s = s.replace("@X@", "x")
     # 粘连的长单词：在常见虚词前补空格（"FinetuningofQuantized" -> "Finetuning of Quantized"）
-    s = re.sub(r"([a-z]{5,})(of|in|on|for|and|with|to|the|from|by)(?=[A-Z])",
+    s = re.sub(r"([a-z]{4,})(of|in|on|for|and|with|to|the|from|by)(?=[A-Z])",
                lambda m: m.group(1) + " " + m.group(2), s)
     s = re.sub(r"\s{2,}", " ", s).strip()
     return s
@@ -396,8 +396,21 @@ TITLE_BOILER = re.compile(r"(?i)published as|preprint|under review|arxiv:|confer
 
 
 def dehyphenate(text):
-    """把断行连字符拼回去：'Lan-\nGuage' -> 'Language'，只处理小写-小写这种明确情形。"""
-    return re.sub(r"([a-z])-\s*\n\s*([a-z])", r"\1\2", str(text or ""))
+    """把断行连字符拼回去：'Lan-\nGuage' -> 'Language'。
+
+    只处理两种明确情形：小写-换行-小写；小写-空格-大写（PDF 把词拆到两行且第二行首字母
+    被大写化）。'state-of-the-art' 这种词内连字符不受影响。
+    """
+    s = str(text or "")
+    def _join(m):
+        a, b, c = m.group(1), m.group(2), m.group(3)
+        if a[-1].islower() and b.isupper():      # "Lan- Guage" -> Language；"LAN- GUAGE" 保持大写
+            b = b.lower()
+        return a + b + c
+
+    s = re.sub(r"([A-Za-z]{2,})[-\u2010]\s*\n\s*([A-Za-z])([A-Za-z]{2,})", _join, s)
+    s = re.sub(r"([A-Za-z]{2,})[-\u2010][ \t]+([A-Za-z])([A-Za-z]{2,})", _join, s)
+    return s
 
 
 def title_quality(t):
@@ -455,6 +468,18 @@ def normalize_title(title, text=""):
             else:
                 words.append(low[:1].upper() + low[1:] if low else low)
         t = " ".join(words)
+    # 常见缩写的大小写（PDF 常给 LORA / QLORA / VIT）
+    ACR = {"lora": "LoRA", "qlora": "QLoRA", "vit": "ViT", "gpt": "GPT", "clip": "CLIP",
+           "bert": "BERT", "react": "ReAct", "dpo": "DPO", "rlhf": "RLHF"}
+    fixed = []
+    for w in t.split():
+        m = re.match(r"^(\W*)([A-Za-z]+)(\W*)$", w)
+        if m and m.group(2).lower() in ACR:
+            fixed.append(m.group(1) + ACR[m.group(2).lower()] + m.group(3))
+        else:
+            fixed.append(w)
+    t = " ".join(fixed)
+
     # 兜底：标题里单词平均长度过短（字体层丢了大量字符）时，用正文首个成句的短行
     words = t.split()
     isolated = sum(1 for w in words if len(re.sub(r"[^A-Za-z]", "", w)) == 1)
