@@ -310,6 +310,94 @@ def _authors_by_email(lines):
     return names, partial
 
 
+AUTHOR_AFFIL = re.compile(r"[*\u2217\u2020\u2021\u00a7\u00b6\u266f#\d]+")
+AUTHOR_NAME = re.compile(r"\b[A-Z][a-z]+(?:\s[A-Z][a-z]+){1,2}\b")
+NOT_A_NAME = {"University", "Institute", "Department", "Abstract", "Google", "Open", "AI",
+              "Microsoft", "Research", "Laboratory", "College", "School", "arXiv", "Preprint",
+              "Equal", "Contribution", "Corresponding", "Author", "Work", "Done", "Published",
+              "Conference", "Proceedings", "Figure", "Table"}
+TITLE_WORDS = {"Learning", "Models", "Model", "Language", "Languages", "Visual", "Vision",
+               "Supervision", "Adaptation", "Efficient", "Training", "Reasoning", "Acting",
+               "Transformers", "Recognition", "Scale", "Low", "Rank", "Quantized", "Finetuning",
+               "Instructions", "Human", "Feedback", "Transferable", "Natural", "Supervised",
+               "Questions", "Words", "Image", "Values", "Attention", "Works"}
+
+
+def _clean_name(s):
+    words = [w for w in s.split() if w.strip(".")]
+    if len(words) < 2 or len(words) > 3:
+        return None
+    if any(w in NOT_A_NAME for w in words):
+        return None
+    if any(w in TITLE_WORDS for w in words):
+        return None
+    if not all(w[:1].isupper() for w in words):
+        return None
+    return " ".join(words)
+
+
+def authors_from_head(text, max_authors=20):
+    """从首页文本里抽作者；单行多作者与逐行姓名两种版式都覆盖。"""
+    lines = [re.sub(r"\s+", " ", l).strip() for l in (text or "").splitlines()[:40]]
+    lines = [l for l in lines if l]
+    for line in lines[:12]:
+        if len(line) < 12:
+            continue
+        # 用分隔符替换脚注/数字，避免 "Alec Radford * 1 Jong Wook Kim" 被连成一个名字
+        marked = AUTHOR_AFFIL.sub("|", line)
+        found = []
+        for frag in marked.split("|"):
+            frag = re.sub(r"\s+", " ", frag).strip(" ,;")
+            for m in AUTHOR_NAME.finditer(frag):
+                name = _clean_name(m.group(0))
+                if name:
+                    found.append(name)
+        if len(found) >= 2:
+            uniq = []
+            for f in found:
+                if f not in uniq:
+                    uniq.append(f)
+            # 作者常常跨行续写：往后看两行，能出姓名就并进来，并标记 authors_partial
+            partial = False
+            for nxt in lines[lines.index(line) + 1: lines.index(line) + 3]:
+                marked_n = AUTHOR_AFFIL.sub("|", nxt)
+                more = []
+                for frag in marked_n.split("|"):
+                    frag = re.sub(r"\s+", " ", frag).strip(" ,;")
+                    for m in AUTHOR_NAME.finditer(frag):
+                        name = _clean_name(m.group(0))
+                        if name:
+                            more.append(name)
+                fresh = [n for n in more if n not in uniq]
+                if fresh:
+                    uniq.extend(fresh)
+                    partial = True
+                elif uniq:
+                    break
+            return uniq[:max_authors], True
+    collected = []
+    for line in lines[:20]:
+        if len(line) > 48:
+            collected = []
+            continue
+        stripped = re.sub(r"\s+", " ", AUTHOR_AFFIL.sub(" ", line)).strip(" ,;")
+        found = [_clean_name(m.group(0)) for m in AUTHOR_NAME.finditer(stripped)]
+        found = [f for f in found if f]
+        if len(found) == 1 and stripped.replace(found[0], "").strip(" ,;") == "":
+            collected.append(found[0])
+        elif len(collected) >= 2:
+            break
+        else:
+            collected = []
+    if len(collected) >= 2:
+        uniq = []
+        for f in collected:
+            if f not in uniq:
+                uniq.append(f)
+        return uniq[:max_authors], True
+    return [], True
+
+
 def paper_meta(text, given=None):
     """给定文本与已知字段，返回补全后的元数据；source 标明来自 case 还是正文推断。"""
     given = given or {}
@@ -337,6 +425,12 @@ def paper_meta(text, given=None):
         ym = YEAR_RE.search(head) or ANY_YEAR.search(head)
         if ym:
             meta["year"] = ym.group(1)
+            inferred = True
+    if not meta["authors"]:
+        by_head, partial_head = authors_from_head(text)
+        if by_head:
+            meta["authors"] = by_head
+            meta["authors_partial"] = partial_head
             inferred = True
     if not meta["authors"]:
         head_lines = [re.sub(r"\s+", " ", l).strip() for l in re.split(r"\n", (text or "")[:6000])]

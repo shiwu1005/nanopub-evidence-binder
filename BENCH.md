@@ -10,12 +10,12 @@ python scripts/run.py --text <paper>.pdf --paper-id <id> --out out/ --mode extra
 
 | arXiv | 题目（从 PDF 抽出的，未经人工改写） | PDF 大小 | 断言 | 带页锚点 | 判定分布 | 用时 | 文本层 |
 |---|---|---|---|---|---|---|---|
-| 2010.11929 | An Image is Worth 16x16 Words: Transformers for Image Recognition at Scale | 3.6 MB | 20 | 20 | supported 20 | 1.60s | pdftotext |
+| 2010.11929 | An Image is Worth 16x16 Words: Transformers for Image Recognition at Scale | 3.6 MB | 20 | 20 | supported 20 | 1.59s | pdftotext |
 | 2103.00020 | Learning Transferable Visual Models From Natural Language Supervision | 6.5 MB | 20 | 20 | supported 20 | 1.96s | pdftotext |
-| 2106.09685 | LoRA: Low-rank Adaptation of Large Language Models | 1.5 MB | 20 | 20 | supported 20 | 1.91s | pdftotext |
-| 2210.03629 | Language Models Ra : Synergizing Reasoning and Acting in | 0.6 MB | 20 | 20 | supported 20 | 1.89s | pdftotext |
+| 2106.09685 | LoRA: Low-rank Adaptation of Large Language Models | 1.5 MB | 20 | 20 | supported 20 | 1.89s | pdftotext |
+| 2210.03629 | Language Models Ra : Synergizing Reasoning and Acting in | 0.6 MB | 20 | 20 | supported 20 | 1.88s | pdftotext |
 | 2305.14314 | QLoRA: Efficient Finetuningof Quantized LLMs | 1.0 MB | 20 | 20 | supported 20 | 1.24s | pdftotext |
-| 2203.02155 | Training language models to follow instructions | 1.7 MB | 20 | 20 | supported 20 | 1.93s | pdftotext |
+| 2203.02155 | Training language models to follow instructions | 1.7 MB | 20 | 20 | supported 20 | 1.92s | pdftotext |
 
 **合计**：6 篇、120 条断言、120 条带页锚点（100%）、单篇最长 1.96 秒、全部 `status = complete`。
 
@@ -29,5 +29,5 @@ python scripts/run.py --text <paper>.pdf --paper-id <id> --out out/ --mode extra
 ## 已知不足（同一批跑测暴露的）
 
 - 字体层丢字母的标题（如 arXiv:2210.03629 的 `REACT` 被渲成 `R A`）只能部分修复，原始串保留在 `meta.title_raw`。
-- 两篇 2019 年前后的双栏 PDF 抽不到作者行，`meta.missing` 会如实写 `authors`。
+- 作者只从首页文本推断，能抽到 5/6 篇，全部标 `authors_partial: true`（首页排版可能不全）；抽不到的会把 `authors` 写进 `meta.missing`，不猜。
 - 图表内部的数值不在文本层里，技能不会也不该凭空补出来（`RULES.md` 失效模式一节）。
