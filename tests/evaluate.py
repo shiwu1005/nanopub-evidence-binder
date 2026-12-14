@@ -16,19 +16,19 @@ import segments
 import run as runner
 
 SETS = [
-    ("arXiv:1706.03762", "fixtures/attention.txt", "gold-attention.json"),
-    ("Nature Photonics 10.1038/nphoton.2010.40", "fixtures/nphoton-default.txt", "gold-nphoton.json"),
-    ("Nature Photonics 补充 10 条（独立标注）", "fixtures/nphoton-default.txt", "gold-nphoton2.json"),
-    ("Nature Photonics 单位换算 12 条", "fixtures/nphoton-default.txt", "gold-units.json"),
-    ("arXiv:2005.14165 (held-out)", "fixtures/gpt3.txt", "gold-gpt3.json"),
-    ("ViT 摘录 arXiv:2010.11929（外部论文）", "fixtures/vit-excerpt.txt", "gold-vit.json"),
-    ("MACE 摘录 arXiv:2206.07697（化学/材料）", "fixtures/mace-excerpt.txt", "gold-mace.json"),
+    ("arXiv:1706.03762", "fixtures/attention.txt", "attention"),
+    ("Nature Photonics 10.1038/nphoton.2010.40", "fixtures/nphoton-default.txt", "nphoton"),
+    ("Nature Photonics 补充 10 条（独立标注）", "fixtures/nphoton-default.txt", "nphoton2"),
+    ("Nature Photonics 单位换算 12 条", "fixtures/nphoton-default.txt", "units"),
+    ("arXiv:2005.14165 (held-out)", "fixtures/gpt3.txt", "gpt3"),
+    ("ViT 摘录 arXiv:2010.11929（外部论文）", "fixtures/vit-excerpt.txt", "vit"),
+    ("MACE 摘录 arXiv:2206.07697（化学/材料）", "fixtures/mace-excerpt.txt", "mace"),
 ]
 
 
 def evaluate(text_path, gold_path):
     spans = segments.make_spans(segments.segment(segments.load_text(text_path)))
-    gold = segments.load_rows(gold_path)
+    gold = segments.load_gold(HERE, gold_path)
     rec = runner.build_record("eval", {"id": "x", "title": ""}, [], spans,
                              0, {"high": 0.38, "low": 0.20, "lex_min": 0.40}, mode="assign",
                              external=[g["text"] for g in gold])
@@ -71,7 +71,7 @@ def main():
     total = [0, 0, 0, 0]
     out = []
     for name, text, gold in SETS:
-        rows, cm = evaluate(os.path.join(HERE, text), os.path.join(HERE, gold))
+        rows, cm = evaluate(os.path.join(HERE, text), gold)
         total = [a + b for a, b in zip(total, cm)]
         out.append({"set": name, "n": len(rows), "tp": cm[0], "fp": cm[1], "fn": cm[2], "tn": cm[3],
                     "rows": [{"expect": "supported" if w else "not_supported", "status": s,

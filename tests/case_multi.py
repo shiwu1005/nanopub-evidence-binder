@@ -113,7 +113,7 @@ def main():
     corp2 = os.path.join(base, "_corpus2")
     r2 = subprocess.run([sys.executable, os.path.join(os.path.dirname(HERE), "scripts", "run.py"),
                          "--corpus", os.path.join(HERE, "fixtures"),
-                         "--claims", os.path.join(HERE, "gold-vit.json"),
+                         "--claims", segments.gold_claims_file(HERE, "vit", os.path.join(HERE, "_tmp_claims")),
                          "--out", corp2], capture_output=True, text=True)
     if r2.returncode != 0:
         fails.append("corpus assign run failed: %s" % (r2.stderr or "")[-200:])

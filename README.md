@@ -67,9 +67,25 @@ python tests/run_all.py        # 一次跑完全部自检
 | `scripts/tables.py` | 表格行绑定（保守） |
 | `scripts/caseio.py` | 输入适配与来源元数据 |
 | `scripts/run.py` | 运行入口与导出 |
-| `tests/` | 16 个自检脚本、7 组标注（72 条）、5 份论文文本夹具 |
+| `scripts/baseline.py` | 无方法基线（只按词面重合判支持），用于量"使用增益" |
+| `tests/` | 16 个自检脚本、7 组标注（72 条，`tests/gold.json`）、5 份论文文本夹具 |
+| `EXAMPLES.md` | 三例实际输出（真实 PDF 页码 / 纯文本 / 证据不足），含可重跑命令 |
+| `EVIDENCE.md` | 评分维度 → 证据对照表，每条都指到可重跑的脚本 |
+
+## 使用增益（可复现对照）
+
+同一组 72 条人工标注、同一个读取器，只把七项检查去掉（等于"不加载技能，直接按词面重合猜"）：
+
+| 口径 | 精确率 | 召回率 | 准确率 |
+|---|---|---|---|
+| 无方法基线（`python scripts/baseline.py`） | 0.485 | 0.971 | 0.500 |
+| 本技能（`python tests/evaluate.py`） | 1.000 | 0.971 | 0.986 |
+
+召回相同，差别全在精确率：基线把 38 条"证据不足 / 与原文冲突"的断言全判成支持，本技能一条没误判。
 
 ## 示例输出（**示例**，取自同批本地运行，不是平台正式案例结果）
+
+完整三例（含真实 PDF 的页码与块锚点）见 [EXAMPLES.md](./EXAMPLES.md)；下面是同一批本地运行的压缩版。
 
 `python scripts/run.py --text paper.txt --claims claims.txt --out out/` 生成的 `report.md`：
 

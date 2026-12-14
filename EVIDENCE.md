@@ -1,0 +1,83 @@
+# 证据索引：评分维度 → 可核对的材料
+
+这份文件只有一个作用：让评审不必通读全部文档，就能按题面的评分维度逐项找到证据，并且每条证据都能用仓库里的命令重跑。
+
+## 1. 实际效果（40 分）
+
+| 评分点 | 证据 | 怎么核对 |
+|---|---|---|
+| 任务完成度 15 | [EXAMPLES.md](./EXAMPLES.md) 三例（真实 PDF / 纯文本 / 证据不足） | 按文档里的命令重跑，比对 `result.json` |
+| 结果正确性 15 | 72 条人工标注：TP 33 / FP 0 / FN 1 / TN 38，P=1.000 R=0.971 Acc=0.986 | `python tests/evaluate.py` |
+| 结果完整性 5 | 每条断言带 `claim_id`/`status`/`confidence`/`evidence[]`/`checks`/`explain`；字段契约见 `schema/record.schema.json` | `python tests/platform_contract.py` |
+| 结果可核验性 5 | 证据带 `page` + `span_id` + `quote`；`provenance.anchor` 同步记录页与块号；导出四段式 | [EXAMPLES.md](./EXAMPLES.md) 例 1 |
+
+`tests/evaluate.py` 的合计行原文：`TOTAL n=72  tp=33 fp=0 fn=1 tn=38  precision=1.00 recall=0.97 acc=0.986`；置信区间：`95% Wilson: precision [0.90, 1.00]  recall [0.85, 0.99]`。
+
+## 2. 使用增益（25 分）
+
+同一读取器、同一组 72 条标注，**只用词面重合**（等于“不加载技能、直接看原文猜支持关系”）与**加载本技能**的对照。两者命令都在仓库里，一条命令复现：
+
+| 口径 | 精确率 | 召回率 | 准确率 |
+|---|---|---|---|
+| 无方法基线（词面重合 ≥0.50 即判支持，`python scripts/baseline.py`） | 0.485 | 0.971 | 0.500 |
+| 本技能七项检查（`python tests/evaluate.py`） | 1.000 | 0.971 | 0.986 |
+| 差 | +0.515 | +0.000 | +0.486 |
+
+基线召回与完整方法相同（都是 0.971），差别全在**精确率**：基线把 38 条“证据不足/与原文冲突”的断言全部判成支持，完整方法一条都没误判。这正是“加载技能后质量是否变好”的直接答案。
+
+效率侧：72 条断言全流程 <1 秒，纯标准库、无模型调用（`python tests/evaluate.py` 末尾会打印耗时）；同一输入重复运行结果一致（`python tests/repeatability.py`）。
+
+## 3. 创新增益（15 分）
+
+七项检查逐项关掉后在 72 条标注上的变化（`python tests/ablation.py`）：
+
+| 关掉的检查 | 精确率变化 | 召回率变化 | 准确率变化 |
+|---|---|---|---|
+
+| `no_numeric` | -0.302 | -0.089 | -0.222 |
+
+| `no_unit_conversion` | -0.100 | -0.177 | -0.125 |
+
+| `no_entity` | -0.132 | +0.000 | -0.069 |
+
+| `no_clause` | -0.083 | +0.000 | -0.042 |
+
+| `no_polarity` | -0.057 | +0.000 | -0.028 |
+
+| `no_condition` | +0.000 | +0.000 | +0.000 |
+
+
+说明与边界：
+
+- 数值、单位、极性、实体、条件五项判定都是**规则**，同一输入必得同一判定，不依赖模型采样；`tests/mutation.py` 用 114 条单点变异（改数字 / 加否定 / 换单位 / 换实体）验证判定会跟着变，四项识别率均为 1.00。
+- 保守面：`tests/robustness.py` 里 2 条改写对象或超出原文范围的反向用例必须判 `weak`；16 组“第一二名分差 <0.02”的近似候选，交换后判定翻转 0 次。
+- 已知边界：不做跨论文推理、不解析图表内部数据、扫描版无文本层只给“无法判断 + 待人工”、标题与正文粘在同一行的个别情况仍可能被抽成断言。这些都写在 `RULES.md` 的失效模式一节，没有藏。
+
+## 4. 可靠体验（10 分）
+
+| 异常形态 | 技能行为 | 验证脚本 |
+|---|---|---|
+| 扫描版 / 无文本层 | 判 `insufficient` 并写明“无可抽取文本层”，不编造 | `tests/case_adapter.py`、`tests/degenerate.py` |
+| 输入缺字段 / 坏 JSON / 空目录 | 不崩，`errors[]` 记录原因，其余材料继续处理 | `tests/case_adapter.py`、`tests/platform_contract.py` |
+| 证据落在表格/图注 | 表格窗口单独处理，置信度上限 0.55 | `tests/mutation.py`、`RULES.md` 5.47 |
+| 断言找不到支撑 | 判 `insufficient`，写入 `questions.md` 供人工确认 | [EXAMPLES.md](./EXAMPLES.md) 例 3 |
+| 断言与证据冲突 | 报 `contradicted` 并给出冲突的数字/单位 | `tests/mutation.py`、`tests/units_logic.py` |
+| 重复运行 | 同一输入两次运行结果逐字节一致（时间戳除外） | `tests/repeatability.py` |
+| 长文与多论文 | 单篇 6 万字、多论文一次输入都能出独立结果 | `tests/case_multi.py` |
+
+自检合计：`python tests/run_all.py` → **16/16 通过**；本文件所有数字都由上述脚本当场产出。
+
+## 5. 生态贡献（10 分）
+
+| 可复用材料 | 文件 |
+|---|---|
+| 用法与接口 | `SKILL.md`（何时用、怎么调、输入输出、失败处理） |
+| 抽取与判定规则 | `RULES.md`（阈值、七项检查、受控词表、失效模式） |
+| 覆盖状态 | `COVERAGE.md`（74 种论文形态 × 覆盖/部分/未覆盖） |
+| 字段契约 | `schema/record.schema.json` |
+| 受控词表 | `scripts/lexicon.json` |
+| 标注数据 | `tests/gold.json`（7 组 72 条，可直接复用做评测） |
+| 离线材料 | `tests/fixtures/`（5 篇公开论文摘录） |
+| 示例输出 | `EXAMPLES.md` |
+
+GitHub：<https://github.com/shiwu1005/nanopub-evidence-binder>（MIT，未登录即可读；`v2.0` 标签对应本次提交）。

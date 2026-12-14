@@ -1,0 +1,304 @@
+{
+ "attention": [
+  {
+   "text": "The Transformer (big) model achieves 28.4 BLEU on the WMT 2014 English-to-German translation task, improving over the previous best results by more than 2 BLEU.",
+   "expect": "supported"
+  },
+  {
+   "text": "On the WMT 2014 English-to-French translation task, the big model achieves 41.8 BLEU, establishing a new single-model state-of-the-art.",
+   "expect": "supported"
+  },
+  {
+   "text": "Training of the big Transformer model took 3.5 days on 8 P100 GPUs.",
+   "expect": "supported"
+  },
+  {
+   "text": "Self-attention layers connect all positions with a constant number of sequentially executed operations, whereas a recurrent layer requires O(n) sequential operations.",
+   "expect": "supported"
+  },
+  {
+   "text": "The encoder is composed of a stack of 6 identical layers.",
+   "expect": "supported"
+  },
+  {
+   "text": "The Transformer achieves 45.0 BLEU on the WMT 2014 English-to-German translation task.",
+   "expect": "not_supported"
+  },
+  {
+   "text": "The base Transformer model uses 16 attention heads.",
+   "expect": "not_supported"
+  },
+  {
+   "text": "The model was trained for 30 days on 8 GPUs.",
+   "expect": "not_supported"
+  },
+  {
+   "text": "The big model was trained for 3.5 days on 8 V100 GPUs.",
+   "expect": "not_supported"
+  },
+  {
+   "text": "Self-attention layers are slower than recurrent layers in terms of computational complexity.",
+   "expect": "not_supported"
+  }
+ ],
+ "gpt3": [
+  {
+   "text": "GPT-3 is an autoregressive language model with 175 billion parameters.",
+   "expect": "supported"
+  },
+  {
+   "text": "All models were trained for a total of 300 billion tokens.",
+   "expect": "supported"
+  },
+  {
+   "text": "GPT-3's largest model has 96 layers.",
+   "expect": "supported"
+  },
+  {
+   "text": "GPT-3 has 17.5 billion parameters.",
+   "expect": "not_supported"
+  },
+  {
+   "text": "All models were trained for a total of 30 billion tokens.",
+   "expect": "not_supported"
+  },
+  {
+   "text": "GPT-3 175B has 8 attention heads.",
+   "expect": "not_supported"
+  }
+ ],
+ "mace": [
+  {
+   "text": "The invariant MACE (L = 0) is close to 10 times faster than BOTNet and NequIP.",
+   "expect": "supported"
+  },
+  {
+   "text": "State-of-the-art results on the 3BPA benchmark were reached after 30 mins of training on NVIDIA A100 GPUs.",
+   "expect": "supported"
+  },
+  {
+   "text": "The model reaches state-of-the-art accuracy on the rMD17, 3BPA, and AcAc benchmark tasks.",
+   "expect": "supported"
+  },
+  {
+   "text": "Using many message passing iterations significantly increased the receptive field of the network.",
+   "expect": "supported"
+  },
+  {
+   "text": "The invariant MACE (L = 0) is close to 100 times faster than BOTNet and NequIP.",
+   "expect": "not_supported"
+  },
+  {
+   "text": "State-of-the-art results on the 3BPA benchmark were reached after 30 hours of training on NVIDIA A100 GPUs.",
+   "expect": "not_supported"
+  },
+  {
+   "text": "The invariant MACE (L = 0) is slower than BOTNet and NequIP.",
+   "expect": "not_supported"
+  },
+  {
+   "text": "The model reaches state-of-the-art accuracy on the ImageNet benchmark task.",
+   "expect": "not_supported"
+  },
+  {
+   "text": "Using many message passing iterations decreased the receptive field of the network.",
+   "expect": "not_supported"
+  },
+  {
+   "text": "State-of-the-art results on the rMD17 benchmark were reached after 30 mins of training on NVIDIA V100 GPUs.",
+   "expect": "not_supported"
+  }
+ ],
+ "nphoton": [
+  {
+   "text": "The graphene photodetector is used in a 10 Gbit/s optical data link.",
+   "expect": "supported"
+  },
+  {
+   "text": "A maximum external responsivity of 6.1 mA/W is achieved at a wavelength of 1.55 μm.",
+   "expect": "supported"
+  },
+  {
+   "text": "An asymmetric metallization scheme breaks the mirror symmetry of the internal electric-field profile.",
+   "expect": "supported"
+  },
+  {
+   "text": "The photodetector has a 3 dB bandwidth of 16 GHz.",
+   "expect": "supported"
+  },
+  {
+   "text": "The detector achieves an external responsivity of 6.1 A/W.",
+   "expect": "not_supported"
+  },
+  {
+   "text": "The device operates at a bandwidth of 60 GHz.",
+   "expect": "not_supported"
+  },
+  {
+   "text": "The photodetector is based on a silicon-on-insulator waveguide.",
+   "expect": "not_supported"
+  },
+  {
+   "text": "The external responsivity of the device is 0.6 mA/W.",
+   "expect": "not_supported"
+  }
+ ],
+ "nphoton2": [
+  {
+   "text": "The photocurrent is generated in narrow regions of about 0.2 um next to the electrode/graphene interfaces.",
+   "expect": "supported"
+  },
+  {
+   "text": "The interdigitated electrodes are spaced 1 um apart with a finger width of 250 nm.",
+   "expect": "supported"
+  },
+  {
+   "text": "The external responsivity at zero source-drain bias is 1.5 mA/W.",
+   "expect": "supported"
+  },
+  {
+   "text": "The active detector area is 6x6 um.",
+   "expect": "supported"
+  },
+  {
+   "text": "The operational wavelength range of the photodetector spans 300 nm to 6 um.",
+   "expect": "supported"
+  },
+  {
+   "text": "The external responsivity at zero source-drain bias is 1.5 A/W.",
+   "expect": "not_supported"
+  },
+  {
+   "text": "The photocurrent is generated in narrow regions of about 2 um next to the electrode/graphene interfaces.",
+   "expect": "not_supported"
+  },
+  {
+   "text": "The potential difference induced in the channel by the titanium and palladium doping is about 500 meV.",
+   "expect": "not_supported"
+  },
+  {
+   "text": "The bandwidth is limited by the carrier transit time rather than by the RC constant of the device.",
+   "expect": "not_supported"
+  },
+  {
+   "text": "The active detector area is 60x60 um.",
+   "expect": "not_supported"
+  }
+ ],
+ "units": [
+  {
+   "text": "The 3 dB bandwidth of the photodetector is 16000 MHz.",
+   "expect": "supported"
+  },
+  {
+   "text": "The operational wavelength is 1550 nm.",
+   "expect": "supported"
+  },
+  {
+   "text": "The active detector area is 36 square micrometres.",
+   "expect": "supported"
+  },
+  {
+   "text": "The channel potential induced by doping is 0.05 eV.",
+   "expect": "supported"
+  },
+  {
+   "text": "The photodetector is used in a 10000 Mbit/s optical data link.",
+   "expect": "supported"
+  },
+  {
+   "text": "The external responsivity at zero source-drain bias is 1500 uA/W.",
+   "expect": "supported"
+  },
+  {
+   "text": "The 3 dB bandwidth of the photodetector is 16000 kHz.",
+   "expect": "not_supported"
+  },
+  {
+   "text": "The operational wavelength is 1550 mm.",
+   "expect": "not_supported"
+  },
+  {
+   "text": "The active detector area is 60 square micrometres.",
+   "expect": "not_supported"
+  },
+  {
+   "text": "The channel potential induced by doping is 0.5 eV.",
+   "expect": "not_supported"
+  },
+  {
+   "text": "The external responsivity at zero source-drain bias is 150 uA/W.",
+   "expect": "not_supported"
+  },
+  {
+   "text": "The 3 dB bandwidth of the photodetector is 61 GHz.",
+   "expect": "not_supported"
+  }
+ ],
+ "vit": [
+  {
+   "text": "The best model reaches 88.55% top-1 accuracy on ImageNet.",
+   "expect": "supported"
+  },
+  {
+   "text": "The model reaches 94.55% accuracy on CIFAR-100.",
+   "expect": "supported"
+  },
+  {
+   "text": "All models were trained on TPUv3 hardware.",
+   "expect": "supported"
+  },
+  {
+   "text": "The models were trained on datasets of 14M to 300M images.",
+   "expect": "supported"
+  },
+  {
+   "text": "ViT-H/14 has 632M parameters.",
+   "expect": "supported"
+  },
+  {
+   "text": "The best model reaches 68.55% top-1 accuracy on ImageNet.",
+   "expect": "not_supported"
+  },
+  {
+   "text": "The model reaches 94.55% accuracy on ImageNet.",
+   "expect": "not_supported"
+  },
+  {
+   "text": "All models were trained on TPUv2 hardware.",
+   "expect": "not_supported"
+  },
+  {
+   "text": "The best model does not reach 88.55% top-1 accuracy on ImageNet.",
+   "expect": "not_supported"
+  },
+  {
+   "text": "The model reaches 88.55% accuracy on CIFAR-10.",
+   "expect": "not_supported"
+  },
+  {
+   "text": "ViT-B/16 has 632M parameters.",
+   "expect": "not_supported"
+  },
+  {
+   "text": "The models were trained on datasets of 14M to 30M images.",
+   "expect": "not_supported"
+  },
+  {
+   "text": "The best model reaches 90.72% accuracy on ImageNet.",
+   "expect": "not_supported"
+  },
+  {
+   "text": "The best model reaches 77.63% accuracy on CIFAR-100.",
+   "expect": "not_supported"
+  },
+  {
+   "text": "The best model reaches 90.72% accuracy on ImageNet-ReaL.",
+   "expect": "supported"
+  },
+  {
+   "text": "The best model reaches 77.63% accuracy on the VTAB suite of 19 tasks.",
+   "expect": "supported"
+  }
+ ]
+}

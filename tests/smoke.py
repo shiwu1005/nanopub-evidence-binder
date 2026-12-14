@@ -16,7 +16,7 @@ import run as runner
 STATUSES = {"supported", "weak_support", "numeric_mismatch", "unit_mismatch", "entity_mismatch",
             "direction_conflict", "polarity_conflict", "insufficient"}
 FIXTURE = os.path.join(HERE, "fixtures", "attention.txt")
-GOLD = os.path.join(HERE, "gold-attention.json")
+GOLD = os.path.join(HERE, "attention")
 
 
 def check(records, mode, failures):
@@ -51,7 +51,7 @@ def main():
         failures.append("extract 模式出现非 verbatim 断言：%s" % [
             c["claim_id"] for c in ext["claims"] if c["status"] != "supported"])
 
-    gold = segments.load_rows(GOLD)
+    gold = segments.load_gold(HERE, "attention")
     ext_claims = [g["text"] for g in gold]
     asg = runner.build_record("smoke", {"id": "arxiv:1706.03762", "title": "Attention"}, blocks, spans,
                               0, {"high": 0.38, "low": 0.20}, mode="assign", external=ext_claims)

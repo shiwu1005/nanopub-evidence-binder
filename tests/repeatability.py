@@ -16,6 +16,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 RUN = os.path.join(ROOT, "scripts", "run.py")
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
+import segments
 import caseio                                       # noqa: E402  只用来问"这台机器有没有 poppler"
 
 VOLATILE = ("generated_at", "elapsed_s", "input")
@@ -77,7 +78,7 @@ def main():
     shutil.rmtree(base, ignore_errors=True)
     os.makedirs(base)
     pdf_argv = ["--text", PDF, "--paper-id", "doi:10.1038/nphoton.2010.40",
-                "--claims", os.path.join(HERE, "gold-nphoton.json")] if PDF else None
+                "--claims", segments.gold_claims_file(HERE, "nphoton", os.path.join(HERE, "_tmp_claims"))] if PDF else None
     cases = [("extract-arxiv", ["--text", os.path.join(HERE, "fixtures", "attention.txt"),
                                 "--paper-id", "arxiv:1706.03762"], None)]
     if PDF:

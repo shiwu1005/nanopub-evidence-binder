@@ -7,6 +7,7 @@
 绝不按块序号推算页码。
 """
 import json
+import os
 import re
 
 HEADING_RE = re.compile(r"^(#{1,4})\s+(.*)$")
@@ -521,6 +522,26 @@ def save_jsonl(rows, path):
     with open(path, "w", encoding="utf-8") as fh:
         for r in rows:
             fh.write(json.dumps(r, ensure_ascii=False) + "\n")
+
+
+def load_gold(dirpath, name):
+    """读 `tests/gold.json` 里某一组标注行（7 组合并成一个文件，省包内文件数）。"""
+    path = os.path.join(dirpath, "gold.json")
+    with open(path, "r", encoding="utf-8-sig") as fh:
+        sets = json.load(fh)
+    return list(sets.get(name) or [])
+
+
+def gold_claims_file(dirpath, name, outdir, filename=None):
+    """把一组标注落成 `run.py --claims` 能吃的纯文本断言文件，返回路径。"""
+    rows = load_gold(dirpath, name)
+    if not os.path.isdir(outdir):
+        os.makedirs(outdir)
+    target = os.path.join(outdir, filename or ("claims-%s.txt" % name))
+    with open(target, "w", encoding="utf-8", newline="\n") as fh:
+        for row in rows:
+            fh.write(str(row.get("text") or "").strip() + "\n")
+    return target
 
 
 def load_rows(path):

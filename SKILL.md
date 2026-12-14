@@ -85,6 +85,9 @@ PDF 走系统 `pdftotext -enc UTF-8`（**不要加 `-layout`**）：默认模式
 | `spans-<paper>.jsonl` | 带锚点的句组（检索与引证单元） |
 | `questions.md` | 拿不准的条目：卡在哪、缺什么、可选答案 |
 
+三例实际输出（真实 PDF 页码与块锚点、纯文本、证据不足时提问）见 [EXAMPLES.md](./EXAMPLES.md)；
+评分维度到证据的逐项对照见 [EVIDENCE.md](./EVIDENCE.md)。
+
 PDF 输入时，`result.json` 里每篇论文带 `outline`：先按纯文本挑出疑似标题行，再只对相关页跑
 `pdftotext -bbox` 量字号与行前空白来确认；确认到 REFERENCES 就截掉文献区（附录保留）。
 没有确认结果时退回纯文本的尾部截断。
