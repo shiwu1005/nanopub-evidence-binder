@@ -5,6 +5,28 @@ description: 把科研论文的结论拆成可判定的断言，为每条断言�
 
 # Nanopublication 证据绑定
 
+## 最快路径（评测机/第一次用先看这里）
+
+技能装在 `/skills/weekly-skill`、输入在 `/input`、结果要写到 `/app/output` 时，一条命令就够：
+
+```bash
+bash /skills/weekly-skill/run.sh                     # 等价于 --input /input --out /app/output
+```
+
+`run.sh` 自己解析所在目录、自动建输出目录、`python3` 缺失时退回 `python`。
+不想用脚本时等价写法：
+
+```bash
+python3 /skills/weekly-skill/scripts/run.py --input /input --out /app/output
+```
+
+两点必须注意：
+
+- **用绝对路径调用**（`/skills/weekly-skill/scripts/run.py`）。当前目录不在技能目录里时，
+  相对路径 `scripts/run.py` 会找不到文件——这是最常见的失败方式。
+- 只要 `--out` 目录里出现 `result.json` 就算跑通；即使原文解析失败，也会写出带
+  `errors`/`warnings` 的 `result.json`，不会静默退出。
+
 ## 什么时候用
 
 - 需要把一篇论文的结论整理成可机器读取、可回溯的断言集合；
@@ -84,6 +106,15 @@ PDF 走系统 `pdftotext -enc UTF-8`（**不要加 `-layout`**）：默认模式
 | `report.md` | 人读复核表：状态、置信、关键标注、证据锚点 |
 | `spans-<paper>.jsonl` | 带锚点的句组（检索与引证单元） |
 | `questions.md` | 拿不准的条目：卡在哪、缺什么、可选答案 |
+
+`result.json` 除逐案例的 `papers[]` 外，还按平台契约给了四个顶层字段：
+
+- `status`：`complete` / `partial` / `failed`（有论文且无致命错误才算 complete）；
+- `sources`：每篇论文的 id、标题、作者/年/DOI/版本与**缺哪一项**；
+- `uncertainty`：各判定状态计数，以及需要人工确认的条数；
+- `output_contract` + `outputs`：案例里有 `output_contract`（或 `contract` / `expected_outputs`）就原样回显，
+  并逐字段对上产物——`claims`/`evidence` 直接给数组，`nanopubs`/`report`/`questions` 给文件名，
+  给不了的字段列进 `outputs._not_produced`，不假装产出。
 
 三例实际输出（真实 PDF 页码与块锚点、纯文本、证据不足时提问）见 [EXAMPLES.md](./EXAMPLES.md)；
 评分维度到证据的逐项对照见 [EVIDENCE.md](./EVIDENCE.md)。

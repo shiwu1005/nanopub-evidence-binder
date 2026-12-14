@@ -48,11 +48,21 @@
             "items": {
               "type": "object",
               "properties": {
-                "page": {"type": "integer"},
-                "line": {"type": "string"},
-                "ratio": {"type": "number"},
-                "gap_ratio": {"type": "number"},
-                "level": {"type": "integer"}
+                "page": {
+                  "type": "integer"
+                },
+                "line": {
+                  "type": "string"
+                },
+                "ratio": {
+                  "type": "number"
+                },
+                "gap_ratio": {
+                  "type": "number"
+                },
+                "level": {
+                  "type": "integer"
+                }
               }
             }
           },
@@ -68,21 +78,59 @@
                 "options"
               ],
               "properties": {
-                "qid": {"type": "string"},
-                "claim_id": {"type": "string"},
-                "kind": {
-                  "enum": ["clause", "condition", "table", "entity",
-                           "near_miss", "margin", "attributed"]
+                "qid": {
+                  "type": "string"
                 },
-                "kind_label": {"type": "string"},
-                "priority": {"type": "integer"},
-                "question": {"type": "string"},
-                "options": {"type": "array", "items": {"type": "string"}},
-                "text": {"type": "string"},
-                "status": {"type": "string"},
-                "span_id": {"type": ["string", "null"]},
-                "page": {"type": ["integer", "null"]},
-                "evidence": {"type": "string"}
+                "claim_id": {
+                  "type": "string"
+                },
+                "kind": {
+                  "enum": [
+                    "clause",
+                    "condition",
+                    "table",
+                    "entity",
+                    "near_miss",
+                    "margin",
+                    "attributed"
+                  ]
+                },
+                "kind_label": {
+                  "type": "string"
+                },
+                "priority": {
+                  "type": "integer"
+                },
+                "question": {
+                  "type": "string"
+                },
+                "options": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "text": {
+                  "type": "string"
+                },
+                "status": {
+                  "type": "string"
+                },
+                "span_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "page": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "evidence": {
+                  "type": "string"
+                }
               }
             }
           },
@@ -386,6 +434,56 @@
           }
         }
       }
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "complete",
+        "partial",
+        "failed"
+      ],
+      "description": "整次运行的状态：有论文且无致命错误=complete；有论文但部分失败=partial；无产出=failed。"
+    },
+    "input": {
+      "type": "string",
+      "description": "输入路径（--text/--case/--input 解析后的绝对路径）。"
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "非致命问题：文献区截断、附录跳过、抽取层回退等。"
+    },
+    "errors": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      },
+      "description": "致命问题：读不出的材料、解析失败，逐条带原因。"
+    },
+    "sources": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      },
+      "description": "来源元数据：每篇论文的 id / title / meta（作者、年、DOI、版本、缺失项）。"
+    },
+    "uncertainty": {
+      "type": "object",
+      "description": "不确定性的机器可读汇总：各判定状态计数、需人工确认的条数。"
+    },
+    "output_contract": {
+      "type": [
+        "object",
+        "array",
+        "null"
+      ],
+      "description": "案例声明的 output_contract 原样回显（没有则 null）。"
+    },
+    "outputs": {
+      "type": "object",
+      "description": "按 output_contract 逐字段对应的产物：能给的值直接给（断言、证据、文件名），给不了的键写进 _not_produced。"
     }
   }
 }

@@ -289,6 +289,43 @@ def _corpus_matrix(records, skipped, dirpath, outdir, max_claims):
     return summary
 
 
+def _contract_outputs(contract, claims, evidence, case_id):
+    """把案例声明的 output_contract 逐字段对上：能给的给值，给不了的写清楚为什么。"""
+    if not contract:
+        return {}
+    if isinstance(contract, (list, tuple)):
+        names = list(contract)
+    elif isinstance(contract, dict):
+        inner = contract.get("fields") or contract.get("required") or contract.get("properties")
+        if isinstance(inner, (list, tuple)):
+            names = list(inner)
+        elif isinstance(inner, dict):
+            names = list(inner.keys())
+        else:
+            names = list(contract.keys())
+    else:
+        names = []
+    out = {}
+    for name in names:
+        key = str(name).lower()
+        if key in ("case_id", "caseid", "id"):
+            out[str(name)] = case_id
+        elif "claim" in key or "assertion" in key:
+            out[str(name)] = claims
+        elif "evidence" in key or "span" in key or "quote" in key:
+            out[str(name)] = evidence
+        elif "nanopub" in key:
+            out[str(name)] = "nanopubs.jsonld"
+        elif "question" in key:
+            out[str(name)] = "questions.md"
+        elif "report" in key or "summary" in key:
+            out[str(name)] = "report.md"
+        else:
+            out[str(name)] = None
+            out.setdefault("_not_produced", []).append(str(name))
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--text")
@@ -324,6 +361,7 @@ def main():
         return 0
     warnings = []
     external = None
+    contract = None
     if a.claims:
         external = claimmod.load_claims_file(a.claims)
         a.mode = "assign"
@@ -331,6 +369,7 @@ def main():
     if a.case:
         case = caseio.load_case(a.case)
         case_id, jobs = case["case_id"], case["jobs"]
+        contract = case.get("output_contract")
         warnings += case["warnings"]
         external = external or case["external"] or None
         if external:
@@ -347,6 +386,7 @@ def main():
         if os.path.exists(os.path.join(root, "case.json")):
             case = caseio.load_case(root)
             case_id, jobs = case["case_id"], case["jobs"]
+            contract = case.get("output_contract")
             warnings += case["warnings"]
             external = external or case["external"] or None
             if external:
@@ -497,12 +537,28 @@ def main():
             rec["meta_questions"] = escalate.meta_questions(rec)
             _tag_questions(rec, records.index(rec) + 1)
 
+    flat_claims = []
+    for r0 in records:
+        flat_claims.extend(r0["claims"])
+    flat_evidence = [ev for c0 in flat_claims for ev in (c0.get("evidence") or [])]
+    by_status = {}
+    for c0 in flat_claims:
+        by_status[c0["status"]] = by_status.get(c0["status"], 0) + 1
+    status = "complete" if records and not errors else ("partial" if records else "failed")
     payload = {"case_id": case_id,
+               "status": status,
                "input": input_label,
                "generated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
                "warnings": warnings,
                "errors": errors,
                "papers": records,
+               "sources": [{"id": r0["paper"]["id"], "title": r0["paper"].get("title"),
+                            "meta": r0["paper"].get("meta")} for r0 in records],
+               "uncertainty": {"by_status": by_status,
+                               "needs_human": sum(1 for c0 in flat_claims
+                                                  if c0["status"] != "supported")},
+               "output_contract": contract,
+               "outputs": _contract_outputs(contract, flat_claims, flat_evidence, case_id),
                "stats": {"papers": len(records),
                          "claims": sum(r["stats"]["claims"] for r in records),
                          "questions": sum(len(r.get("questions") or []) for r in records),

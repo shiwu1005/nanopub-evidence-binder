@@ -452,7 +452,15 @@ def load_case(path_or_dir):
     for k in CLAIM_KEYS[1:]:
         if not external and isinstance(obj, dict):
             external = _normalize_claims(obj.get(k))
-    return {"case_id": case_id, "jobs": jobs, "external": external, "warnings": warnings}
+    contract = None
+    if isinstance(obj, dict):
+        # 平台案例可能用 output_contract / contract / expected_outputs 三种写法之一。
+        for key in ("output_contract", "contract", "expected_outputs", "outputs_contract"):
+            if obj.get(key):
+                contract = obj[key]
+                break
+    return {"case_id": case_id, "jobs": jobs, "external": external,
+            "warnings": warnings, "output_contract": contract}
 
 
 def find_papers(root):
