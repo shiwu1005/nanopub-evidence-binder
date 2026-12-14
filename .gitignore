@@ -5,3 +5,4 @@ tests/mutation.json
 tests/calibration.json
 tests/vectorization.json
 __pycache__/
+tests/_tmp_claims/

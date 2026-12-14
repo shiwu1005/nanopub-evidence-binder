@@ -8,6 +8,7 @@ import glob
 import hashlib
 import json
 import os
+import tempfile
 import shutil
 import subprocess
 import sys
@@ -78,7 +79,7 @@ def main():
     shutil.rmtree(base, ignore_errors=True)
     os.makedirs(base)
     pdf_argv = ["--text", PDF, "--paper-id", "doi:10.1038/nphoton.2010.40",
-                "--claims", segments.gold_claims_file(HERE, "nphoton", os.path.join(HERE, "_tmp_claims"))] if PDF else None
+                "--claims", segments.gold_claims_file(HERE, "nphoton", tempfile.mkdtemp(prefix="nanopub-"))] if PDF else None
     cases = [("extract-arxiv", ["--text", os.path.join(HERE, "fixtures", "attention.txt"),
                                 "--paper-id", "arxiv:1706.03762"], None)]
     if PDF:
