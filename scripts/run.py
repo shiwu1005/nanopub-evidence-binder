@@ -116,6 +116,9 @@ def judge_claims(texts, spans, taus, topk=3, mode="extract"):
         at = claimmod.atoms(c["text"])
         if at:
             row["atoms"] = at
+        svo = claimmod.parse_svo(c["text"])
+        if svo:
+            row.update(svo)
         if c.get("parts"):
             row["parts"] = c["parts"]
         if c.get("atomic_of"):
@@ -389,10 +392,16 @@ def _contract_outputs(contract, claims, evidence, case_id, answers=None, questio
             out[str(name)] = questions or []
         elif "source" in key or "citation" in key or "reference" in key:
             out[str(name)] = sources or []
-        elif "claim" in key or "assertion" in key:
+        elif ("claim" in key or "assertion" in key or "fact" in key or "finding" in key
+              or "statement" in key or "relation" in key or "subject" in key):
             out[str(name)] = claims
-        elif "evidence" in key or "span" in key or "quote" in key:
+        elif ("evidence" in key or "span" in key or "quote" in key or "anchor" in key
+              or "locator" in key or "position" in key or "provenance" in key):
             out[str(name)] = evidence
+        elif "response" in key or key == "qa" or key.startswith("qa_"):
+            out[str(name)] = answers
+        elif "metadata" in key or key in ("meta", "paper", "papers"):
+            out[str(name)] = sources
         elif "nanopub" in key:
             out[str(name)] = "nanopubs.jsonld"
         elif "question" in key and ("file" in key or "path" in key):

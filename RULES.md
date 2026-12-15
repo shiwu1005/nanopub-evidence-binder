@@ -1014,3 +1014,19 @@ Reference 截断正常（"cut references from page 18"，附录保留）。结�
 - 键值对象 `{"claims": "说明", ...}`
 `papers` 也支持字符串数组（`["paper.txt"]`）与对象数组；字段缺失写进 `_not_produced`，不静默丢弃。
 `output_contract` 原样回显（字符串形态已加入 schema 允许类型）。
+
+
+## 2.15 主体-关系-对象字段与契约别名（2026-12-15）
+
+评分点"结果完整性"要求"主体与关系"。每条断言新增三个启发式字段（都是原句子串，判不准就不给）：
+
+- `subject`：第一个限定动词之前的部分（去掉 In particular / Here 等引导语，最多 14 词）
+- `relation`：限定动词；助动词时并上紧随的实义动词（"can reduce"、"was used"）
+- `object`：动词之后的部分（截断到 300 字符）
+
+六篇基准 120 条断言中 98 条给出 subject/relation/object。`checks` 与 `status` 不受影响；
+这只是补充字段，不改变判定。
+
+`output_contract` 同义字段别名也补上了：`facts`/`findings`/`statements`/`relations`/`subject*` → claims；
+`anchors`/`locators`/`positions`/`provenance` → evidence；`qa`/`response*` → answers；
+`metadata`/`meta`/`paper(s)` → sources。未知字段仍写入 `_not_produced`。

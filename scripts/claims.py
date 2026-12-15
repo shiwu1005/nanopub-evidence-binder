@@ -736,6 +736,39 @@ QUESTION = re.compile(r"^\s*(?:what|which|how|when|where|who|why|whether|does|do
                           r"was|were|can|could|should|will|would|has|have|had)\b", re.I)
 
 
+LEAD_IN = re.compile(r"^(?:In particular|For example|For instance|However|Moreover|Here|Thus|"
+                     r"Therefore|Additionally|In contrast|Notably|Interestingly|Finally|First|"
+                     r"Second|Third|Specifically|Overall|Together|Consequently|As a result),?\s+", re.I)
+
+
+def parse_svo(text):
+    """粗粒度主体-关系-对象（启发式）：第一个限定动词前是主语，动词是关系，其余是对象。
+
+    只给出可直接回查原文的片段（均为原句子串）；判不准就不给（空字典），不编。
+    """
+    t = re.sub(r"\s+", " ", str(text or "")).strip()
+    m = FINITE.search(t)
+    if not m or m.start() < 3:
+        return {}
+    head = LEAD_IN.sub("", t[:m.start()].strip(" ,;:"))
+    words = head.split()
+    if not words or len(words) > 14:
+        return {}
+    rest = t[m.start():].strip()
+    m2 = re.match(r"(\S+)\s+(.*)$", rest)
+    relation = m2.group(1) if m2 else rest
+    obj = (m2.group(2) if m2 else "").strip()
+    # 助动词 + 主要动词一起作关系（"can reduce" 而不是 "can"）
+    aux = {"is", "are", "was", "were", "has", "have", "had", "can", "could", "may", "might",
+           "will", "would", "should", "does", "do", "did", "must"}
+    if relation.lower() in aux and obj:
+        m3 = re.match(r"(\S+)\s*(.*)$", obj)
+        if m3:
+            relation = relation + " " + m3.group(1)
+            obj = m3.group(2).strip()
+    return {"subject": " ".join(words), "relation": relation, "object": obj[:300] or None}
+
+
 def is_question(text):
     """问题式输入：问号结尾，或以疑问词开头（中文以"什么/如何/是否/哪"等开头）。"""
     t = str(text or "").strip()

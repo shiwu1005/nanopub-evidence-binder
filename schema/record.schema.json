@@ -393,6 +393,24 @@
                 },
                 "review_needed": {
                   "type": "boolean"
+                },
+                "subject": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "relation": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "object": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 }
               }
             }

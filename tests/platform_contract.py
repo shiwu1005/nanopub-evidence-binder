@@ -185,6 +185,12 @@ def main():
                          "output_contract": contract})
         results.append(scenario(base, label, {"case.json": cj, "paper.txt": PAPER},
                                 expect_fields=["claims", "answers"]))
+    # 别名契约字段：facts/findings/anchors/qa/metadata 也要有值，不能进 _not_produced
+    cj = json.dumps({"case_id": "contract_aliases",
+                     "papers": [{"id": "p1", "path": "paper.txt"}],
+                     "output_contract": ["extracted_claims", "findings", "anchors", "qa", "metadata", "report"]})
+    results.append(scenario(base, "contract_aliases", {"case.json": cj, "paper.txt": PAPER},
+                            expect_fields=["extracted_claims", "findings", "anchors", "qa", "metadata", "report"]))
     # papers 也可以直接是字符串路径
     cj = json.dumps({"case_id": "papers_strings", "papers": ["paper.txt"]})
     results.append(scenario(base, "papers_strings", {"case.json": cj, "paper.txt": PAPER}))

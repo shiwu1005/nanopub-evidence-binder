@@ -22,7 +22,7 @@ python scripts/run.py --corpus papers/ --out out/                       # 一批
 python scripts/run.py --corpus papers/ --claims claims.txt --out out/   # 一批论文，看哪条断言能找到依据
 ```
 
-输出：`result.json`（断言与证据，含 `answers` / `atoms` / `evidence[].minimal_span`）、`nanopubs.jsonld`（四段式）、`report.md`（人读复核表）、
+输出：`result.json`（断言与证据，含 `subject`/`relation`/`object`、`answers` / `atoms` / `evidence[].minimal_span`）、`nanopubs.jsonld`（四段式）、`report.md`（人读复核表）、
 `spans-*.jsonl`（带锚点的句组）；批量模式输出 `corpus.md`（表格）与 `corpus.json`（机器读）。
 每条判定附 `explain` 理由链（哪条规则触发、数值与词面重合各是多少），可直接贴进复核意见。
 
