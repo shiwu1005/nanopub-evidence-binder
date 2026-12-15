@@ -959,3 +959,5 @@ Reference 截断正常（"cut references from page 18"，附录保留）。结�
 
 结果：6/6 篇标题正确（`ReAct: Synergizing Reasoning and Acting in Language Models`、
 `QLoRA: Efficient Finetuning of Quantized LLMs`），120 条断言与判定无回归。
+
+跨行标题：`_join_title_continuation` 只在下一行以小写开头、合并后质量不降时拼接，已修 `Training language models to follow instructions with human feedback`。

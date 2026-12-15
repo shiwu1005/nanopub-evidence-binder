@@ -585,10 +585,28 @@ def _text_title_for(font, text):
     return best
 
 
+def _join_title_continuation(title, text):
+    """标题跨行：下一行以小写开头（"with human feedback"）且合并后质量不降就拼上。"""
+    t = re.sub(r"\s+", " ", str(title or "")).strip()
+    if not t:
+        return t
+    lines = [re.sub(r"\s+", " ", l).strip() for l in (text or "").splitlines()[:60]]
+    for i, line in enumerate(lines):
+        if line.lower() == t.lower() or line.lower().startswith(t.lower()[:24]):
+            nxt = next((x for x in lines[i + 1:] if x), "")
+            if nxt and re.match(r"^[a-z]", nxt) and len(t) + 1 + len(nxt) <= 220:
+                joined = t + " " + nxt
+                if title_quality(joined) >= title_quality(t):
+                    return joined
+            return t
+    return t
+
+
 def pick_title(font_title, text):
     """字体层标题优先；不合格再按正文行序取第一个合格的；受损时按重合度挑正文候选。"""
     for cand in [fix_spacing(dehyphenate(font_title))]:
         if title_quality(cand):
+            cand = _join_title_continuation(cand, text)
             if re.search(r"\s:", cand):
                 alt = _text_title_for(cand, text)
                 if alt:
@@ -597,7 +615,7 @@ def pick_title(font_title, text):
     for line in (text or "").splitlines()[:40]:
         cand = re.sub(r"\s+", " ", dehyphenate(line)).strip()
         if title_quality(cand):
-            return cand
+            return _join_title_continuation(cand, text)
     return fix_spacing(font_title or "")
 
 
@@ -667,7 +685,9 @@ def normalize_title(title, text=""):
                 continue
             if sum(1 for w in cand.split() if w[:1].isupper()) < 2:
                 continue
-            return cand
+            # 标题可能跨行（"Training language models to follow instructions" /
+            # "with human feedback"）：下一行小写开头就拼上
+            return _join_title_continuation(cand, text)
     return t
 
 
