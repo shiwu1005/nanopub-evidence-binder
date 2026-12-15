@@ -932,3 +932,16 @@ poppler 的查找顺序（`caseio._find_poppler`）：PATH → 同名环境变�
 规则：**有论文但没有断言 ≠ complete**。`status=complete` 现在要求"有论文、无致命错误、且至少抽到一条断言"。
 
 以上矩阵对应的回归测试：`tests/pdf_edge.py`（17 个测试文件全部跑通）。
+
+
+## 2.9 大文档实测（2026-12-15）
+
+GPT-4 技术报告（arXiv:2303.08774，5.2MB、100 页、约 10.6 万字符）：
+
+| 抽取层 | 耗时 | 结果 |
+|---|---|---|
+| pdftotext（默认） | **2.6 s** | 20 条断言全部 supported，标题 `GPT-4 Technical Report`、年份 2023 正确 |
+| 内置解析器（无 poppler 时降级） | **约 38 s** | 同样 20 条 supported；标题曾重复成 `GPT-4 Technical Report Report`，已在 `normalize_title` 去掉尾部重复词 |
+
+Reference 截断正常（"cut references from page 18"，附录保留）。结论：百页级 PDF 在 900s 单次预算内毫无压力；
+若平台没有 poppler，内置解析器也能跑，只是慢约 15 倍。

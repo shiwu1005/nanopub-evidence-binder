@@ -586,6 +586,14 @@ def normalize_title(title, text=""):
             fixed.append(w)
     t = " ".join(fixed)
 
+    # 去掉尾部重复（内置解析器会把页眉重复拼进标题："GPT-4 Technical Report Report"）
+    wt = t.split()
+    while len(wt) >= 2 and wt[-1].lower() == wt[-2].lower():
+        wt.pop()
+    if len(wt) >= 4 and [w.lower() for w in wt[-2:]] == [w.lower() for w in wt[-4:-2]]:
+        wt = wt[:-2]
+    t = " ".join(wt)
+
     # 兜底：标题里单词平均长度过短（字体层丢了大量字符）时，用正文首个成句的短行
     words = t.split()
     isolated = sum(1 for w in words if len(re.sub(r"[^A-Za-z]", "", w)) == 1)
