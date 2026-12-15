@@ -348,6 +348,14 @@ def _clean_name(s):
     return " ".join(words)
 
 
+def filter_title_authors(authors, title):
+    """标题的次行也可能像人名（BERT: "Language Understanding"）：按最终标题剔除。"""
+    tl = (title or "").lower()
+    if not tl:
+        return list(authors or [])
+    return [a for a in (authors or []) if a.lower() not in tl]
+
+
 def authors_from_head(text, max_authors=20):
     """从首页文本里抽作者；单行多作者与逐行姓名两种版式都覆盖。"""
     lines = [re.sub(r"\s+", " ", l).strip() for l in (text or "").splitlines()[:80]]

@@ -550,8 +550,7 @@ def main():
         title_fixed = caseio.normalize_title(raw_title, text)
         # 标题的次行可能像人名（BERT: "Language Understanding"）；拿到最终标题后从作者里剔除
         if meta.get("authors") and title_fixed:
-            tl = title_fixed.lower()
-            meta["authors"] = [a for a in meta["authors"] if a.lower() not in tl]
+            meta["authors"] = caseio.filter_title_authors(meta["authors"], title_fixed)
         if title_fixed and title_fixed != (meta.get("title") or ""):
             meta["title_raw"] = meta.get("title")
             meta["title"] = title_fixed
