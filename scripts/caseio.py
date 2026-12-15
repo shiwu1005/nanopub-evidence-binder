@@ -647,8 +647,12 @@ def _text_title_for(font, text):
     return best
 
 
-def _join_title_continuation(title, text):
-    """标题跨行：下一行以小写开头（"with human feedback"）且合并后质量不降就拼上。"""
+DANGLING_END = {"of", "for", "with", "in", "on", "by", "to", "and", "or", "from",
+                "the", "a", "an", "into", "under", "over", "between", "via", "using", "towards"}
+
+
+def _join_title_continuation(title, text, allow_upper=False):
+    """标题跨行：下一行小写开头直接拼；allow_upper 时，首行以悬空介词/连词结尾也允许拼大写续行。"""
     t = re.sub(r"\s+", " ", str(title or "")).strip()
     if not t:
         return t
@@ -656,10 +660,14 @@ def _join_title_continuation(title, text):
     for i, line in enumerate(lines):
         if line.lower() == t.lower() or line.lower().startswith(t.lower()[:24]):
             nxt = next((x for x in lines[i + 1:] if x), "")
-            if nxt and re.match(r"^[a-z]", nxt) and len(t) + 1 + len(nxt) <= 220:
-                joined = t + " " + nxt
-                if title_quality(joined) >= title_quality(t):
-                    return joined
+            if nxt and len(t) + 1 + len(nxt) <= 220:
+                lower = bool(re.match(r"^[a-z]", nxt))
+                upper = allow_upper and bool(re.match(r"^[A-Z]", nxt)) and \
+                    t.split()[-1].lower().strip(":,") in DANGLING_END and len(nxt.split()) >= 2
+                if lower or upper:
+                    joined = t + " " + nxt
+                    if title_quality(joined) >= title_quality(t):
+                        return joined
             return t
     return t
 
@@ -677,7 +685,7 @@ def pick_title(font_title, text):
     for line in (text or "").splitlines()[:40]:
         cand = re.sub(r"\s+", " ", dehyphenate(line)).strip()
         if title_quality(cand):
-            return _join_title_continuation(cand, text)
+            return _join_title_continuation(cand, text, allow_upper=True)
     return fix_spacing(font_title or "")
 
 
@@ -749,7 +757,7 @@ def normalize_title(title, text=""):
                 continue
             # 标题可能跨行（"Training language models to follow instructions" /
             # "with human feedback"）：下一行小写开头就拼上
-            return _join_title_continuation(cand, text)
+            return _join_title_continuation(cand, text, allow_upper=True)
     return t
 
 

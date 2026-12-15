@@ -74,7 +74,7 @@ def main():
         if got != expected:
             fails.append("%s authors: %s != %s" % (name, got, expected))
 
-    # 字体层给出的完整标题应原样通过（跨行拼接在真实 PDF 上另有验证）
+    # 字体层给出的完整标题应原样通过
     bert_title = caseio.normalize_title(
         caseio.pick_title("BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding",
                           BERT_TEXT), BERT_TEXT)
@@ -88,6 +88,15 @@ def main():
                           BATCHNORM_TEXT), BATCHNORM_TEXT)
     if bn_title != "Batch Normalization: Accelerating Deep Network Training by Reducing Internal Covariate Shift":
         fails.append("BatchNorm title: %r" % bn_title)
+
+    # 字体层缺失时，文本层兜底：首行以悬空介词结尾允许拼大写续行
+    for name, text, expected in (
+        ("BERT", BERT_TEXT, "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding"),
+        ("BatchNorm", BATCHNORM_TEXT, "Batch Normalization: Accelerating Deep Network Training by Reducing Internal Covariate Shift"),
+    ):
+        got = caseio.normalize_title(caseio.pick_title("", text), text)
+        if got != expected:
+            fails.append("%s text-only title: %r" % (name, got))
 
     if fails:
         for f in fails:

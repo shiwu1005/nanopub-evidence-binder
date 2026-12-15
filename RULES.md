@@ -961,6 +961,7 @@ Reference 截断正常（"cut references from page 18"，附录保留）。结�
 `QLoRA: Efficient Finetuning of Quantized LLMs`），120 条断言与判定无回归。
 
 跨行标题：`_join_title_continuation` 只在下一行以小写开头、合并后质量不降时拼接，已修 `Training language models to follow instructions with human feedback`。
+另外，字体层缺失走文本兜底时，若首行以悬空介词/连词结尾（of/for/with/by/and…）且下一行是 ≥2 词的大写续行，也允许拼接（BERT 的 `… for` / `Language Understanding`、BatchNorm 的 `… by` / `Reducing …`）；字体层路径不加这条，保持保守。
 
 
 ## 2.11 作者名单补全（2026-12-15）
