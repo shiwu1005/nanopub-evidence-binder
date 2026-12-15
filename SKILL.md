@@ -279,7 +279,7 @@ python scripts/run.py --input /input --out /app/output
 不写死绝对路径，也不读用户目录。`pdftotext` 可选（没有时自动用内置解析器），
 `NANOPUB_PDF_LAYER=auto|poppler|builtin` 可指定抽取层，实际用哪层写在
 `result.json` 的 `papers[].paper.meta.text_extractor`。
-入口 `scripts/run.py`；输出契约 `schema/record.schema.json`；标注样例 `tests/gold-*.json`（7 组 72 条）。
+入口 `scripts/run.py`；输出契约 `schema/record.schema.json`；标注样例 `tests/gold.json`（7 组 72 条）。
 
 ## 判定与阈值
 

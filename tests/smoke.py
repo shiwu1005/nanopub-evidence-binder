@@ -46,8 +46,10 @@ def qa_checks(failures):
         ("nphoton-default.txt", "What is the maximum external responsivity?", "supported", "6.1 mA"),
         ("attention.txt", "What BLEU score does the model achieve on WMT 2014 English-to-German translation?",
          "supported", "BLEU score of 28"),
+        ("nphoton-default.txt", "What is the 3 dB bandwidth of the device?", "supported", "16 GHz"),
         ("attention.txt", "What is the accuracy on GPT-3?", "insufficient", None),
         ("gpt3.txt", "What is the accuracy on ImageNet?", "insufficient", None),
+        ("nphoton-default.txt", "How was the graphene photodetector fabricated?", "insufficient", None),
     ]
     cache = {}
     for fname, question, expect, needle in cases:
@@ -57,7 +59,8 @@ def qa_checks(failures):
             cache[fname] = {u["id"]: u for u in sp}
         spans_by_id = cache[fname]
         qa = claims.answer_question(question, list(spans_by_id.values()))
-        found = bool(qa and ((qa.get("cov", 0) >= 0.6 and qa.get("bigram", 0) >= 0.25)
+        found = bool(qa and ((qa.get("cov", 0) >= 0.6 and qa.get("bigram", 0) >= 0.25
+                              and qa.get("focus_hit", True))
                              or qa.get("cov", 0) >= 0.9))
         status = "supported" if found else "insufficient"
         if status != expect:

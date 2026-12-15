@@ -244,6 +244,9 @@ def _name_like(tok):
     low = [_fold(w.strip(".,")) for w in words]
     if any(w in AFFIL for w in words) or any(w in INST_WORDS for w in low):
         return False
+    # 全大写虚词碎片（"EASONING AND"、"CTING IN"）是损毁标题的残片，不是人名
+    if not re.search(r"[a-z]", t) and re.search(r"\b(?:AND|IN|OF|THE|FOR|WITH|ON|TO)\b", t):
+        return False
     if not t[:1].isupper():
         if words[0].lower() not in NAME_PARTICLES:
             return False
@@ -353,7 +356,20 @@ def filter_title_authors(authors, title):
     tl = (title or "").lower()
     if not tl:
         return list(authors or [])
-    return [a for a in (authors or []) if a.lower() not in tl]
+
+    def _dedupe(a):
+        w = a.split()
+        if not w:
+            return a
+        last = w[-1]
+        for n in range(len(last) // 2, 3, -1):
+            x = last[-n:]
+            if last[:-n].endswith(x):
+                last = last[:-n]
+                break
+        return " ".join(w[:-1] + [last])
+
+    return [a for a in (authors or []) if a.lower() not in tl and _dedupe(a).lower() not in tl]
 
 
 def authors_from_head(text, max_authors=20):
@@ -427,12 +443,38 @@ def authors_from_head(text, max_authors=20):
     for line in lines[:80]:
         if not line.strip():
             continue
+        if not re.search(r"[A-Za-z\u4e00-\u9fff]", line):
+            continue                      # 只有符号/脚注编号的行不清空已收集的作者
+        if len(re.sub(r"[^A-Za-z\u4e00-\u9fff]", "", line)) <= 1:
+            continue                      # 字距碎片（单字母行）同理
         low = line.lower()
         if "abstract" in low:
             break
         if "@" in line:
             continue                      # 邮箱行：作者块里常见（BatchNorm: name / email / name）
         if len(line) > 48:
+            # 一行多作者的长行（BERT 版式）先按 2 词一组判定，纯姓名就收下
+            hstripped = re.sub(r"\s+", " ", AUTHOR_AFFIL.sub(" ", line)).strip(" ,;")
+            htoks = hstripped.split()
+            if "," not in hstripped and len(htoks) >= 4 and len(htoks) % 2 == 0 and \
+                    all(("-" in t or t[:1].isupper()) for t in htoks):
+                hcand = [" ".join(htoks[k:k + 2]) for k in range(0, len(htoks), 2)]
+                if all(_name_like(c) for c in hcand):
+                    collected.extend(hcand)
+                    continue
+            hparts = [p.strip(" ,;") for p in hstripped.split(",") if p.strip(" ,;")]
+            if len(hparts) >= 2:
+                hnames = []
+                hok = True
+                for hp in hparts:
+                    hp2 = re.sub(r"[*\u2020\u2021\u00a7\u00b6#\d]+", " ", hp).strip()
+                    if not _name_like(hp2):
+                        hok = False
+                        break
+                    hnames.append(hp2)
+                if hok:
+                    collected.extend(hnames)
+                    continue
             if len(collected) >= 2:
                 break
             collected = []
@@ -453,6 +495,16 @@ def authors_from_head(text, max_authors=20):
                 found = chunks
         if not found and _name_like(stripped):
             found = [stripped]                 # 中间名缩写："Carroll L. Wainwright"
+        # 空格分隔的一行多作者（ResNet/BERT 的内置解析文本）：按 2 词一组切成姓名
+        multi = []
+        if "," not in stripped and len(toks) >= 4 and len(toks) % 2 == 0 and \
+                all(("-" in t or t[:1].isupper()) for t in toks):
+            cand = [" ".join(toks[k:k + 2]) for k in range(0, len(toks), 2)]
+            if all(_name_like(c) for c in cand):
+                multi = cand
+        if multi:
+            collected.extend(multi)
+            continue
         if len(found) == 1 and stripped.replace(found[0], "").strip(" ,;") == "":
             collected.append(found[0])
         elif len(collected) >= 2:
@@ -721,6 +773,22 @@ def normalize_title(title, text=""):
             fixed.append(w)
     t = " ".join(fixed)
 
+    # 内置解析器把相邻流重叠拼进同一个词："Supervisionvision"、"feedbackfeedback"、"LLMsLLMs"
+    def _dedupe_tail(w):
+        if len(w) <= 8:
+            return w
+        for n in range(len(w) // 2, 3, -1):
+            x = w[-n:]
+            if w[:-n].endswith(x):
+                return w[:-n]
+        return w
+    t = " ".join(_dedupe_tail(w) for w in t.split())
+    # 标题末尾孤立单字母且与前词尾字母相同："…Training by y" -> "…Training by"
+    wt0 = t.split()
+    if len(wt0) >= 2 and len(re.sub(r"[^A-Za-z]", "", wt0[-1])) == 1 and \
+            wt0[-2].lower().endswith(wt0[-1].lower()):
+        t = " ".join(wt0[:-1])
+
     # 去掉尾部重复（内置解析器会把页眉重复拼进标题："GPT-4 Technical Report Report"）
     wt = t.split()
     while len(wt) >= 2 and wt[-1].lower() == wt[-2].lower():
@@ -739,6 +807,27 @@ def normalize_title(title, text=""):
         else:
             split2.append(w)
     t = " ".join(split2)
+
+    # 标题以悬空虚词结尾（如 "... Training by"）时，把正文里的续行接上；
+    # 内置解析器会把 "b"/"y" 这类字距碎片单独成行，跳过它们。
+    wt1 = t.split()
+    DANGLING = {"of", "for", "with", "in", "on", "by", "to", "and", "or", "from", "the", "a", "an",
+                "into", "under", "over", "between", "via", "using", "towards"}
+    if wt1 and wt1[-1].lower().strip(":;,") in DANGLING and text:
+        def _norm_line(z):
+            return re.sub(r"[^a-z0-9]+", "", z.lower())
+        key = _norm_line(" ".join(wt1[:2]))[:24]
+        lines_t = [re.sub(r"\s+", " ", l).strip() for l in (text or "").splitlines()[:120]]
+        for li, line_t in enumerate(lines_t):
+            if key and _norm_line(line_t).startswith(key):
+                for nxt in lines_t[li + 1: li + 6]:
+                    if not nxt or len(nxt) <= 2 or len(nxt) > 180:
+                        continue
+                    if re.search(r"(?i)\b(abstract|university|department|google|microsoft|@|arxiv|doi)\b", nxt):
+                        break
+                    t = t + " " + nxt
+                    break
+                break
 
     # 兜底：标题里单词平均长度过短（字体层丢了大量字符）时，用正文首个成句的短行
     words = t.split()

@@ -59,6 +59,7 @@ python tests/run_all.py        # 一次跑完全部自检
 | `SKILL.md` | 用途、输入、模式、输出、运行方式 |
 | `RULES.md` | 切分与判定规则、阈值、标定记录、失效模式 |
 | `SUBMISSION.md` | 作品说明（好任务/好作品/好效果）、已知缺口、版本与维护 |
+| `BLIND-REVIEW.json` | 20 条独立上下文模型盲评的原始记录（非人工） |
 | `schema/record.schema.json` | `result.json` 的结构约束 |
 | `scripts/segments.py` | 块与句组切分、表格数字窗口 |
 | `scripts/retrieve.py` | 混合检索（0.6 向量 + 0.4 词面 + 数字覆盖加权） |

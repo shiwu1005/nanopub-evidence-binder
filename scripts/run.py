@@ -66,7 +66,8 @@ def judge_claims(texts, spans, taus, topk=3, mode="extract"):
             # 严格门槛：词覆盖 ≥0.7 且短语覆盖 ≥0.4；不够就宁可说 insufficient
             # 实词全覆盖（cov >= 0.9）时允许 bigram 为 0：
             # "How many parameters does GPT-3 have?" 与答案句没有相邻词对，但问题实词全命中。
-            if qa and ((qa.get("cov", 0) >= 0.6 and qa.get("bigram", 0) >= 0.25)
+            if qa and ((qa.get("cov", 0) >= 0.6 and qa.get("bigram", 0) >= 0.25
+                        and qa.get("focus_hit", True))
                        or qa.get("cov", 0) >= 0.9):
                 unit = {"id": qa.get("span_id"), "text": qa["sentence"],
                         "page": qa.get("page"), "section": qa.get("section")}
@@ -553,6 +554,10 @@ def main():
                     warnings.append("%s: cut references from page %d%s"
                                     % (job.get("id") or "paper", cut["start_page"],
                                        " (appendix kept)" if cut["kept_appendix"] else ""))
+                    # 附录标题不叫 Appendix 时（如 "A DDITIONAL R ESULTS"），
+                    # 用字号确认过的下一个标题做 back_matter 指纹。
+                    if cut.get("appendix_line") and not bm_fp:
+                        bm_fp = segments._flat_text(cut["appendix_line"])
         if cut is None:
             # 没有确认过的 REFERENCES 标题（同号加粗标题在这份 PDF 上量不出来）时，
             # 退回纯文本判据：末尾 45% 里独占一行的 References + 其后连续引文段。
@@ -584,6 +589,13 @@ def main():
         if str(job.get("path") or "").lower().endswith(".pdf") and not job.get("title"):
             raw_title = caseio.pick_title(raw_title, text)
         title_fixed = caseio.normalize_title(raw_title, text)
+        # 内置解析器缺字体层信息时，标题候选可能退化成 ", Izhak Shafran" 这类丢字残片：
+        # 宁可不写标题，也不写错误标题（原始候选留在 title_raw）。
+        if title_fixed and not re.match(r"^[\"'(\[]?[A-Za-z0-9]", title_fixed):
+            meta["title_raw"] = title_fixed
+            warnings.append("title unreliable (font-layer loss?): %r; not used" % title_fixed[:80])
+            title_fixed = job.get("title") or ""
+            meta["title"] = title_fixed or None
         # 标题的次行可能像人名（BERT: "Language Understanding"）；拿到最终标题后从作者里剔除
         if meta.get("authors") and title_fixed:
             meta["authors"] = caseio.filter_title_authors(meta["authors"], title_fixed)

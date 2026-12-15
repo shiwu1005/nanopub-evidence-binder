@@ -298,6 +298,12 @@ def _looks_like_ref_item(line):
     return bool(REF_ITEM.search(raw))
 
 
+def _head_clean(line):
+    """标题行规整：合并字母级字距（"R EFERENCES" → "REFERENCES"）。"""
+    s = re.sub(r"\b([A-Z])\s+([A-Z]{2,})\b", r"\1\2", str(line or ""))
+    return re.sub(r"\s+", " ", s).strip()
+
+
 def find_references(text, min_run=5, tail_fraction=0.45):
     """找"独占一行的 References 标题"，并判断文献段在哪里结束。
 
@@ -315,7 +321,7 @@ def find_references(text, min_run=5, tail_fraction=0.45):
         pos += len(line) + 1
     head = None
     for i, line in enumerate(lines):
-        if REF_HEAD.match(line) and offs[i] >= len(t) * tail_fraction:
+        if REF_HEAD.match(_head_clean(line)) and offs[i] >= len(t) * tail_fraction:
             head = i
     if head is None:
         return None
@@ -324,7 +330,7 @@ def find_references(text, min_run=5, tail_fraction=0.45):
         raw = lines[j].strip()
         if not raw:
             continue
-        if BACK_MATTER_HEAD.match(raw):
+        if BACK_MATTER_HEAD.match(_head_clean(raw)):
             end = offs[j]
             break
         if REF_ITEM.search(raw):

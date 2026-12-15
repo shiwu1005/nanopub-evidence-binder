@@ -1,6 +1,6 @@
 """在标注集上扫描阈值，输出"阈值—判定一致率"表。
 
-注意：标注集很小（当前 8 条），结论只能用于排除明显错误的阈值，
+注意：标注集不大（tests/gold.json 7 组 72 条），结论只能用于排除明显错误的阈值，
 不能当作真实评测指标；正式案例由平台提供，白板由平台生成。
 """
 import argparse
@@ -14,25 +14,38 @@ import retrieve
 import claims as claimmod
 
 
-def load_gold(path):
-    rows = []
+def load_gold(path, setname=""):
+    """读 JSONL（每行一条）或 tests/gold.json（{set: [rows]} / [rows]）。"""
     with open(path, "r", encoding="utf-8") as fh:
-        for line in fh:
-            line = line.strip()
-            if line:
-                rows.append(json.loads(line))
-    return rows
+        raw = fh.read()
+    try:
+        obj = json.loads(raw)
+    except ValueError:
+        return [json.loads(l) for l in raw.splitlines() if l.strip()]
+    if isinstance(obj, list):
+        return obj
+    if isinstance(obj, dict):
+        if setname:
+            return list(obj.get(setname) or [])
+        if len(obj) == 1:
+            return list(next(iter(obj.values())))
+        rows = []
+        for v in obj.values():
+            rows.extend(v)
+        return rows
+    return []
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--text", required=True)
     ap.add_argument("--gold", required=True)
+    ap.add_argument("--set", default="")
     ap.add_argument("--out", default="")
     a = ap.parse_args()
 
     spans = segments.make_spans(segments.segment(segments.load_text(a.text)))
-    gold = load_gold(a.gold)
+    gold = load_gold(a.gold, a.set)
     ranked = []
     for g in gold:
         rows, _ = retrieve.rank(g["text"], spans, topk=3)

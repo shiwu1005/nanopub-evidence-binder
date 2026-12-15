@@ -785,15 +785,15 @@ requires …`）。pdftotext 把标题和正文连成了一行，无法在不猜
 | 错误类型 | 样本数 | 检出率 | 典型漏检 |
 |---|---|---|---|
 | 单位抄错（`mA/W`→`A/W`、`GHz`→`MHz`） | 8 | 1.00 | — |
-| 否定漏掉（插入 `not`） | 110 | 1.00 | 插入后语义仍成立的句子 |
-| 数字抄错（改一位或加一位） | 114 | 1.00 | 改后的数字恰好在该论文别处出现 |
-| 对象替换（`graphene`→`silicon`、`P100`→`V100`） | 16 | 1.00 | 替换到词典未收录的对象上 |
+| 否定漏掉（插入 `not`） | 108 | 1.00 | 插入后语义仍成立的句子 |
+| 数字抄错（改一位或加一位） | 110 | 0.982 | 改后的数字恰好在该论文别处出现（2 条在 nphoton 漏检） |
+| 对象替换（`graphene`→`silicon`、`P100`→`V100`） | 17 | 1.00 | 替换到词典未收录的对象上 |
 
-（以上为最近一次运行的数字；规则或抽取一改，分母就会变——2026-12-13 抽取端加了图注/目录/附录过滤后，
-样本从 116/111/8/17 降到 114/110/8/16。以 `tests/mutation.py` 的输出为准。）
+（以上为 2026-12-15 最近一次运行的数字；规则或抽取一改，分母就会变——本轮文献区/附录/噪声过滤后为
+110 数字 / 108 否定 / 8 单位 / 17 对象。以 `tests/mutation.py` 的输出为准。）
 
 首版数字检出率只有 0.89，查下来是变异脚本把引用编号（`[30]`）和代码 URL 也改了，属于测试工具的错，
-修成"只改测量型数字"后为 1.00，当前样本 114 条。对象替换从 0.17 提到 0.72 靠的是 `scripts/lexicon.json`
+修成"只改测量型数字"后为 1.00；当前数字样本 110 条、检出 108（0.982）。对象替换从 0.17 提到 0.72 靠的是 `scripts/lexicon.json`
 对照词典（材料、器件、架构、数据集、任务、指标、语言七族），规则是"断言用了某族的 A，引文只出现同族的 B"。
 词典不装也能跑，装了才启用这条检查；这条规则早期的漏检都是"把对象换成词典未收录的词"。
 
@@ -857,7 +857,7 @@ requires …`）。pdftotext 把标题和正文连成了一行，无法在不猜
 
 ```bash
 python scripts/run.py ... --tau-high 0.42 --tau-low 0.22
-python scripts/calibrate.py --text paper.txt --gold tests/gold-attention.json
+python scripts/calibrate.py --text tests/fixtures/attention.txt --gold tests/gold.json --set attention
 ```
 
 标定脚本只用于排除明显错误阈值；样本量小，报告里的 acc/precision 不可当作评测成绩。
@@ -884,15 +884,20 @@ poppler 的查找顺序（`caseio._find_poppler`）：PATH → 同名环境变�
 
 外部输入是问句（`?` 结尾，或 what/how/does/is… 开头，中文 什么/如何/是否…）时，不套用 supported/冲突 判定，而是找回答句：
 
-1. 去掉疑问词与停用词，剩余实词作为查询；
+1. 去掉疑问词与停用词，剩余实词作为查询（`device/devices` 视为泛词）；查询与句子用同一套词元：保留 `GPT-3`
+   这类复合词，但把 `3-dB` 这类"数字-单位"拆出 `3`、`db`；长实词允许"查询词包含在句子词里"的匹配
+   （`responsivity` ⊂ `photoresponsivity`）；
 2. 在全文句子上打分：`0.55 × 实词覆盖率 + 0.45 × 短语(bigram)覆盖率`；数量型问题（how many / what percentage / 多少 / 百分比）命中数字再 +0.25；
-3. 门槛：实词覆盖 ≥0.6 且短语覆盖 ≥0.25，**或**实词覆盖 ≥0.9（短语可为 0），才算找到答案（`status=supported, reason=answered_from_source`）；后者覆盖 “How many parameters does GPT-3 have?” 这类与答案句没有相邻词对的问题；
-4. 表格行（数字串/数字密度 >15%）、图注、引文句不作为回答句；
+3. 门槛：实词覆盖 ≥0.6 且短语覆盖 ≥0.25 **且**查询最后一个实词（focus，如 "3 dB bandwidth of the device" → `bandwidth`）
+   在句中命中，**或**实词覆盖 ≥0.9（短语可为 0）。focus 这一条用于拦"…graphene photodetector…"命中但问的
+   `fabricated` 不在句里的答非所问；
+4. 表格行、目录行、图注、引文句不作为回答句；
 5. 找不到就 `insufficient`，`review_needed=true`，不编答案。
 
-实测（LoRA 论文三条问题）：“How many trainable parameters does LoRA use?” → 命中摘要里的 “LoRA can reduce the number of trainable parameters by 10,000 times …”（p1）；
-“What accuracy does LoRA achieve on GPT-3?” → 论文没有这个数字 → `insufficient`（不编）。
-
+实测（2026-12-15 复核）：`How many parameters does GPT-3 have?` 命中 `Specifically, we train GPT-3, … 175 billion parameters`；
+`What is the 3 dB bandwidth of the device?` 命中 `The 3-dB bandwidth of this MGM photodetector is 16 GHz.`；
+`How was the graphene photodetector fabricated?` 的 `fabricated` 不在候选句里 → `insufficient`（不再拿带宽比较句充数）；
+`What accuracy does LoRA achieve on GPT-3?` → 仍 `insufficient`（不编）。
 
 ## 2.6 复合断言的原子视图（2026-12-15）
 
@@ -911,7 +916,7 @@ poppler 的查找顺序（`caseio._find_poppler`）：PATH → 同名环境变�
 的最短连续子句窗口（`text/start/end`，逐字子串、可回查），`evidence[].minimal_of` 保留原句；
 找不到更短的就留空，不做"只含数字丢了主语"的片段。
 
-实测（6 篇 120 条）：62 条能给出更短窗口，平均长度是原引文的 0.79（约省 21%）；其余留空。
+实测（6 篇 120 条）：71 条能给出更短窗口，平均长度是原引文的 0.745（约省 25%）；其余留空。
 `checks.minimal_span` 标明是否给出。
 
 
@@ -998,9 +1003,9 @@ Reference 截断正常（"cut references from page 18"，附录保留）。结�
 ## 2.13 交付物一致性核对（2026-12-15）
 
 - 自检：`python tests/run_all.py` → **17/17**（units_logic 已并入 smoke；holdout_meta、pdf_edge 在内）
-- 提交包：**49 个文件 / 约 0.8MB**（以 preflight 实际输出为准）；仓库 50 个（多一个 `.gitignore`，不入包）
-- 文档里过期的数字已一并改掉：EVIDENCE.md 的 16/16→17/17，SUBMISSION.md 的 729KB→约 0.8MB、
-  `find ... | wc -l` 的 50→49、测试数 16/16→17/17
+- 提交包：**50 个文件 / 约 0.9MB**（以实测为准）；仓库 51 个（多一个 `.gitignore`，不入包）
+- 文档里过期数字已一并改掉：EVIDENCE.md 的 16/16→17/17、mutation/bench/minimal 数字，
+  SUBMISSION.md 的 729KB→约 0.9MB、测试数 16/16→17/17；本轮新增 `BLIND-REVIEW.json`
 - 文档引用的仓库路径全部核对存在（`tests/evaluation.json`、`tests/mutation.json` 是运行时产物，不入库）
 
 
@@ -1024,7 +1029,7 @@ Reference 截断正常（"cut references from page 18"，附录保留）。结�
 - `relation`：限定动词；助动词时并上紧随的实义动词（"can reduce"、"was used"）
 - `object`：动词之后的部分（截断到 300 字符）
 
-六篇基准 120 条断言中 98 条给出 subject/relation/object。`checks` 与 `status` 不受影响；
+六篇基准 120 条断言中 97 条给出完整的 subject/relation/object；`relation_type` 覆盖 105/120（没有 SVO 的仍有受控类型）。`checks` 与 `status` 不受影响；
 这只是补充字段，不改变判定。
 
 `output_contract` 同义字段别名也补上了：`facts`/`findings`/`statements`/`relations`/`subject*` → claims；
@@ -1084,8 +1089,8 @@ require 1、propose 1、evaluate 1、null 19。
   **不去重、不拆原子、不做单位/极性/条件检查、不抽标题/作者、不产 minimal_span/SVO/relation_type/checks**；
 - 本技能：同一命令跑 `--mode extract --max-claims 20` 的结果。
 
-六篇 bench 实测（120 条）：篇均长度 216.8 → 180.6、含 and/while/but/whereas 83 → 76、近重复对 1 → 0、
-带 `minimal_span` 0 → 62、带主体/关系/类型 0 → 119、带 checks/confidence_basis 0 → 120。
+六篇 bench 实测（120 条）：篇均长度 216.4 → 186.7、含 and/while/but/whereas 83 → 74、近重复对 1 → 0、
+带 `minimal_span` 0 → 71、带主体/关系/类型 0 → 120（SVO 三字段齐全 97）、带 checks/confidence_basis 0 → 120。
 
 边界：句子基线是"句子倾倒式"近似，**不是平台的基础 Agent 对照**；后三项的 0 是定义使然，
 用时也不可比（技能还做 PDF 抽取、标题作者与判定）。结果表写在 `BENCH.md`。
@@ -1093,10 +1098,11 @@ require 1、propose 1、evaluate 1、null 19。
 
 ## 2.21 维护与复跑（2026-12-15）
 
-- 改判定/切分后先跑 `python tests/run_all.py`（17/17）再跑 `python preflight.py`，两者都过才允许提交；
+- 改判定/切分后先跑 `python tests/run_all.py`（17/17）；提交前再核对包约束（≤50 文件、单个 ≤500KB、合计 ≤2MB、
+  只含 `.md/.py/.json/.txt/.sh`、无 `.jsonl`/`.gitignore`）；
 - 示例（`EXAMPLES.md`）与 20 条样例从真实运行重生成；bench（`BENCH.md`）从 6 篇 PDF 重跑并核对哈希；
 - `scripts/baseline.py --bench <目录>` 重跑句子基线对照；结果与 `BENCH.md` 表一致才提交；
-- 提交包 49 文件、单文件 ≤500KB、合计 ≤2MB；`.gitignore`/`.jsonl` 不入包；
+- 提交包 50 文件、单文件 ≤500KB、合计 ≤2MB；`.gitignore`/`.jsonl` 不入包；
 - 提交次数与分数以平台回执为准，不把本地自测写成"评测分数"。
 
 
@@ -1113,4 +1119,38 @@ require 1、propose 1、evaluate 1、null 19。
 
 必须说清：这是**模型盲评**，不是人工独立标注；且给盲评者的伪影提示（`W21`→W⁻¹、`mm`→μm）比人工页更明确。
 它的作用是证明"系统判定可以被未参与写规则的独立上下文复现"，不能替代真正的第三方人工标注。
-原始标注 JSON 与 20 条题目保存在工作区（未随包提交）。
+原始标注（20 条题目、gold、系统判定、盲评结论与备注）见 `BLIND-REVIEW.json`（随包提交）。
+
+## 2.23 参考文献/附录与抽取噪声（2026-12-15 复核）
+
+复跑发现并修掉的三类噪声（都在抽取端，不改判定）：
+
+- **文献区没切干净**：ICLR/NeurIPS 的小型大写标题在 pdftotext 里带字距（`R EFERENCES`、`A DDITIONAL R ESULTS`），
+  `find_references` 原先匹配不到，附录也没被标成 back_matter；ReAct 的 20 条断言里一度有 9 条来自附录示例、
+  2 条来自文献条目。现在 `find_references` 先合并字距再匹配；`fonts.cut_references` 以"参考文献标题之后的下一个
+  被确认标题"为附录起点（不要求标题叫 Appendix），无附录标题时切到文末；`run.py` 在附录标题不叫 Appendix 时用
+  该标题做 back_matter 指纹。实测 ReAct 134 块、LoRA 95 块被标 back_matter，20 条断言回到正文。
+- **断言噪声**：小写开头（`also improving…`、`it performs…`）的断句残片、致谢/脚注（`spent countless…`、
+  `Work performed while…`）、PDF 拼坏的重复词组（`process more difficult process more difficult`）现在被挡在
+  `is_claim_like` 与子句拆分之后（先过滤整句，再过滤 atomic_clauses 拆出的子句）。
+- **目录行不进回答句**：`answer_question` 现在跳过 `looks_like_toc`（此前 "GPT-3 参数" 可能命中目录行）。
+
+边界：这些是启发式过滤，不保证 100% 干净；例如 QLoRA 的 `5.3 Guanaco: QL O RA …` 仍可能带章节号前缀。
+
+## 2.24 无 pdftotext 时的元数据回退（2026-12-15 复核）
+
+没有 poppler 时走内置解析器；它把标题的小型大写拆成多行（`R`/`E`/`A`/`C T`…），旧逻辑会：
+- 把标题残片当作者（ReAct 的 `EASONING AND`、`CTING IN`）；
+- 把作者块前面的单字母/符号行当成"作者结束"（QLoRA 丢 Tim Dettmers、BERT 丢 4 位、ResNet 丢 4 位）；
+- 把损坏的标题交给正文兜底，产出 `, Izhak Shafran`、`Supervisionvision`、`feedbackfeedback`。
+
+改动（均在 `caseio.py`，只影响从首页推断元数据的回退路径）：
+- 作者收集时跳过纯符号行/单字母行；一行多作者（空格、逗号两种版式）按 2 词一组切；作者名里全大写虚词碎片
+  （`EASONING AND`）不再当人名；
+- 标题去重：重叠词尾（`Supervisionvision`→`Supervision`、`feedbackfeedback`→`feedback`）、
+  末尾单字母重复（`…Training by y`→`…by`）；悬空虚词结尾时拼接正文续行（BatchNorm 的 `… by` + `Reducing…`）；
+- 标题候选以标点开头（`, Izhak Shafran`）时宁可不写：`title=null`、`title_raw` 保留原串、写 warning。
+
+实测（内置解析器，9 篇 PDF）：标题 8/9 正确（ReAct 留空，不再写错）；作者 9/9 正确
+（ViT 12、CLIP 12、LoRA 8、InstructGPT 20、ReAct 7、QLoRA 4、BERT 4、ResNet 4、BatchNorm 2）。
+pdftotext 路径不受影响（9/9 标题与作者都正确，见 §2.10–2.12）；内置解析器的正文抽取质量仍低于 poppler。

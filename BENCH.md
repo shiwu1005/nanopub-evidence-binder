@@ -12,15 +12,15 @@ python scripts/run.py --text <paper>.pdf --paper-id <id> --out out/ --mode extra
 
 | arXiv | 题目（从 PDF 抽出的，未经人工改写） | PDF 大小 | 断言 | 带页锚点 | 判定分布 | 用时 | 文本层 |
 |---|---|---|---|---|---|---|---|
-| 2010.11929 | An Image is Worth 16x16 Words: Transformers for Image Recognition at Scale | 3.6 MB | 20 | 20 | supported 20 | 3.20s | pdftotext |
-| 2103.00020 | Learning Transferable Visual Models From Natural Language Supervision | 6.5 MB | 20 | 20 | supported 20 | 6.65s | pdftotext |
-| 2106.09685 | LoRA: Low-rank Adaptation of Large Language Models | 1.5 MB | 20 | 20 | supported 20 | 4.09s | pdftotext |
-| 2210.03629 | ReAct: Synergizing Reasoning and Acting in Language Models | 0.6 MB | 20 | 20 | supported 20 | 3.66s | pdftotext |
-| 2305.14314 | QLoRA: Efficient Finetuning of Quantized LLMs | 1.0 MB | 20 | 20 | supported 20 | 2.43s | pdftotext |
-| 2203.02155 | Training language models to follow instructions with human feedback | 1.7 MB | 20 | 20 | supported 20 | 3.88s | pdftotext |
+| 2010.11929 | An Image is Worth 16x16 Words: Transformers for Image Recognition at Scale | 3.6 MB | 20 | 20 | supported 20 | 3.13s | pdftotext |
+| 2103.00020 | Learning Transferable Visual Models From Natural Language Supervision | 6.5 MB | 20 | 20 | supported 20 | 4.39s | pdftotext |
+| 2106.09685 | LoRA: Low-rank Adaptation of Large Language Models | 1.5 MB | 20 | 20 | supported 20 | 5.66s | pdftotext |
+| 2210.03629 | ReAct: Synergizing Reasoning and Acting in Language Models | 0.6 MB | 20 | 20 | supported 20 | 4.12s | pdftotext |
+| 2305.14314 | QLoRA: Efficient Finetuning of Quantized LLMs | 1.0 MB | 20 | 20 | supported 20 | 2.47s | pdftotext |
+| 2203.02155 | Training language models to follow instructions with human feedback | 1.7 MB | 20 | 20 | supported 20 | 3.65s | pdftotext |
 
 **合计**：6 篇、120 条断言、120 条带页锚点（100%）、全部 `status = complete`。
-用时为同机本次实测（2.4–6.7 秒/篇），随机器负载波动，只作量级参考。
+用时为同机本次实测（2.5–5.7 秒/篇），随机器负载波动，只作量级参考。
 
 ### 复跑用的 PDF 哈希（SHA-256，2026-12-15 记录）
 
@@ -49,12 +49,12 @@ python scripts/baseline.py --bench <PDF/TXT 目录> [--json]
 | 指标（6 篇合计，120 条） | 句子基线 | 本技能 |
 |---|---|---|
 | 断言数 | 120 | 120 |
-| 篇均断言长度（字符） | 216.8 | 180.6 |
-| 含 and/while/but/whereas | 83 | 76 |
+| 篇均断言长度（字符） | 216.4 | 186.7 |
+| 含 and/while/but/whereas | 83 | 74 |
 | 近重复对（Jaccard ≥0.85） | 1 | 0 |
 | 带页锚点 | 120 | 120 |
-| 带最短证据片段 `minimal_span` | 0 | 62 |
-| 带主体/关系/受控类型 | 0 | 119 |
+| 带最短证据片段 `minimal_span` | 0 | 71 |
+| 带主体/关系/受控类型 | 0 | 120 |
 | 带 `checks`/`confidence_basis` | 0 | 120 |
 
 边界：这是句子倾倒式近似，**不是**平台的基础 Agent 对照（那由平台在固定案例上生成）；基线不做检查与结构字段，因此后三行的 0 是定义使然。用时不可直接比较（技能含 PDF 抽取、标题/作者与判定）。
@@ -79,5 +79,7 @@ python scripts/baseline.py --bench <PDF/TXT 目录> [--json]
 ## 已知不足（同一批跑测暴露的，2026-12-15 复核）
 
 - 标题/作者：这 6 篇现在都能抽到正确标题与完整作者（ReAct、QLoRA、InstructGPT 的修复见 `RULES.md` §2.10–2.12）；作者仍保守标 `authors_partial: true`（只从首页文本推断），抽不到时写进 `meta.missing`，不猜。
-- 抽取的是原文句子级断言，不做跨句推理；`subject/relation/object` 是启发式（120 条里 119 条得到），不是语义解析。
+- 抽取的是原文句子级断言，不做跨句推理；`subject/relation/object` 是启发式（三字段齐全 97/120，`relation_type` 覆盖 105/120），不是语义解析。
+- 断言粒度仍以整句为主：74/120 条含 and/while/but/whereas，`atoms` 视图仅 13/120；只拆"两边都自足"的复合句，不硬拆共享主语的碎句。
+- 上表的标题/作者是 **pdftotext** 结果；无 poppler 走内置解析器时另有回退（见 RULES §2.24：9 篇中标题 8/9 正确，ReAct 标题留空；作者 9/9 正确）。
 - 图表内部的数值不在文本层里，技能不会也不该凭空补出来（`RULES.md` 失效模式一节）。

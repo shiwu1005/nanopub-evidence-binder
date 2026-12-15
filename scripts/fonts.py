@@ -419,14 +419,22 @@ def cut_references(text, headings):
         return text, None
     pages = str(text).split("\f")
     start = end = None
-    for h in headings:
+    start_idx = end_line = None
+    for idx, h in enumerate(headings):
         k = _norm(h["line"])
         if k.startswith("references") and start is None:
             start = h["page"]
-        elif start is not None and k.startswith("appendix") and end is None:
-            end = h["page"]
+            start_idx = idx
     if start is None:
         return text, None
+    # 文献区结束 = 参考文献标题之后的下一个被确认标题（不要求一定叫 Appendix：
+    # ICLR 论文的附录常写成 "A DDITIONAL R ESULTS"）。找不到就认为文献区一直到文末。
+    if start_idx is not None:
+        for h2 in headings[start_idx + 1:]:
+            if h2["page"] >= start:
+                end = h2["page"]
+                end_line = h2["line"]
+                break
     lines = []
     for pno, page in enumerate(pages, 1):
         if pno == start:
@@ -438,11 +446,12 @@ def cut_references(text, headings):
                 if not hit:
                     keep.append(line)
             lines.append("\n".join(keep))
-        elif end and start < pno < end:
+        elif start < pno and (end is None or pno < end):
             continue
         else:
             lines.append(page)
-    return "\f".join(lines), {"start_page": start, "kept_appendix": bool(end)}
+    return "\f".join(lines), {"start_page": start, "kept_appendix": bool(end),
+                               "appendix_page": end, "appendix_line": end_line}
 
 
 def main():

@@ -7,7 +7,7 @@
 | 评分点 | 证据 | 怎么核对 |
 |---|---|---|
 | 任务完成度 15 | [EXAMPLES.md](./EXAMPLES.md) 三例（真实 PDF / 纯文本 / 证据不足） | 按文档里的命令重跑，比对 `result.json` |
-| 结果正确性 15 | 72 条人工标注：TP 33 / FP 0 / FN 1 / TN 38，P=1.000 R=0.971 Acc=0.986；另做 20 条独立上下文模型盲评：与系统判定 20/20 一致、与 gold 19/20（唯一分歧 A12 见 RULES §2.22） | `python tests/evaluate.py`；盲评非人工，原始件在工作区 |
+| 结果正确性 15 | 72 条人工标注：TP 33 / FP 0 / FN 1 / TN 38，P=1.000 R=0.971 Acc=0.986；另做 20 条独立上下文模型盲评：与系统判定 20/20 一致、与 gold 19/20（唯一分歧 A12 见 RULES §2.22） | `python tests/evaluate.py`；盲评非人工，原始件见 `BLIND-REVIEW.json` |
 | 结果完整性 5 | 每条断言带 `claim_id`/`status`/`confidence`/`confidence_basis`/`evidence[]`（含 `minimal_span`）/`atoms`/`subject`-`relation`-`object`/`checks`/`explain`；顶层有 `answers`/`sources`/`uncertainty`；字段契约见 `schema/record.schema.json` | `python tests/platform_contract.py` |
 | 结果可核验性 5 | 证据带 `page` + `span_id` + `quote` + 最短充分片段 `minimal_span`（逐字子串）；`provenance.anchor` 同步记录页与块号；导出四段式 | [EXAMPLES.md](./EXAMPLES.md) 例 1 |
 
@@ -25,7 +25,7 @@
 
 基线召回与完整方法相同（都是 0.971），差别全在**精确率**：基线把 38 条“证据不足/与原文冲突”的断言全部判成支持，完整方法一条都没误判。这正是“加载技能后质量是否变好”的直接答案。
 
-bench 级结构对照（`python scripts/baseline.py --bench <目录>`，详见 `BENCH.md`）：同一读取器、同一 6 篇 PDF，句子基线的篇均断言长度 216.8 → 本技能 180.6、近重复 1 → 0、带 `minimal_span` 0 → 62、带主体/关系/类型 0 → 119、带 `checks`/`confidence_basis` 0 → 120。**这是句子基线，不是平台的基础 Agent 对照**；平台对照由平台在固定案例上生成。
+bench 级结构对照（`python scripts/baseline.py --bench <目录>`，详见 `BENCH.md`）：同一读取器、同一 6 篇 PDF，句子基线的篇均断言长度 216.4 → 本技能 186.7、近重复 1 → 0、带 `minimal_span` 0 → 71、带主体/关系/类型 0 → 120（SVO 三字段齐全 97）、带 `checks`/`confidence_basis` 0 → 120。**这是句子基线，不是平台的基础 Agent 对照**；平台对照由平台在固定案例上生成。
 
 效率侧：72 条断言全流程 <1 秒，纯标准库、无模型调用（`python tests/evaluate.py` 末尾会打印耗时）；同一输入重复运行结果一致（`python tests/repeatability.py`）。
 
@@ -51,7 +51,7 @@ bench 级结构对照（`python scripts/baseline.py --bench <目录>`，详见 `
 
 说明与边界：
 
-- 数值、单位、极性、实体、条件五项判定都是**规则**，同一输入必得同一判定，不依赖模型采样；`tests/mutation.py` 用 114 条单点变异（改数字 / 加否定 / 换单位 / 换实体）验证判定会跟着变，四项识别率均为 1.00。
+- 数值、单位、极性、实体、条件五项判定都是**规则**，同一输入必得同一判定，不依赖模型采样；`tests/mutation.py` 用 110 条数字变异 / 108 条否定 / 8 条单位 / 17 条对象替换（2026-12-15 运行）验证判定会跟着变；数字检出 108/110（0.982），其余三项 1.00。
 - 保守面：`tests/robustness.py` 里 2 条改写对象或超出原文范围的反向用例必须判 `weak`；16 组“第一二名分差 <0.02”的近似候选，交换后判定翻转 0 次。
 - 已知边界：不做跨论文推理、不解析图表内部数据、扫描版无文本层只给“无法判断 + 待人工”、标题与正文粘在同一行的个别情况仍可能被抽成断言。这些都写在 `RULES.md` 的失效模式一节，没有藏。
 
@@ -67,7 +67,7 @@ bench 级结构对照（`python scripts/baseline.py --bench <目录>`，详见 `
 | 重复运行 | 同一输入两次运行结果逐字节一致（时间戳除外） | `tests/repeatability.py` |
 | 长文与多论文 | 单篇 6 万字、多论文一次输入都能出独立结果 | `tests/case_multi.py` |
 
-真论文跑测（`BENCH.md`）：6 篇 bench（120 条断言、120 条带页锚点、全部 `status=complete`、单篇 2.4–6.7 秒）＋ 3 篇留出集（BERT/ResNet/BatchNorm 各 20 条，标题与作者正确）；跨单栏/双栏、跨学科，同一套规则跑下来没有特例分支。
+真论文跑测（`BENCH.md`）：6 篇 bench（120 条断言、120 条带页锚点、全部 `status=complete`、单篇 2.5–5.7 秒）＋ 3 篇留出集（BERT/ResNet/BatchNorm 各 20 条，标题与作者正确）；跨单栏/双栏、跨学科，同一套规则跑下来没有特例分支。
 
 自检合计：`python tests/run_all.py` → **17/17 通过**；本文件所有数字都由上述脚本当场产出。
 

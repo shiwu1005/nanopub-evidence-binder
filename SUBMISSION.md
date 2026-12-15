@@ -36,8 +36,9 @@
 无第三方依赖，配置 `EMBED_API_BASE` 后自动切换到 embedding，并在结果里标注所用方式。
 
 断言粒度：一句话里用 `;` 或 `, whereas/while/and/but` 连接、且两侧各自带主语与谓语时拆成多条断言，
-每条仍逐字取自原文；任一侧不自足就保持整句，避免拆出无法判断的碎片。实测 GPT-3 论文 200 条候选里
-拆开 13 条（6.5%），另两篇为 0——它们的复合句多为共享主语，按规则不拆，这一取舍写在 `RULES.md` §5.7。
+每条仍逐字取自原文；任一侧不自足就保持整句，避免拆出无法判断的碎片。六篇基准 120 条断言中，
+13 条带 `atoms` 视图（共 26 段）；74 条仍含 and/while/but/whereas（多为共享主语或列举，按规则不拆）。
+这一取舍写在 `RULES.md` §5.7/§2.6。
 
 表格：对数字密度 ≥18% 的块额外切 14 词数字窗口，检索时对"包含断言全部测量型数字"的片段加权，
 使表格行可检索、可引用。局限是窗口内没有列名，列对齐未做。
@@ -132,12 +133,12 @@ ICLR 模板 12 个章节标题全部正确（含同号加粗、只能靠行前�
 但物理量错，因此输出必须保留 quote。
 
 **变异测试**（`tests/mutation.py`）：拿论文自身断言制造四类错误，测各类检出率——
-数字 114/114（1.00）、单位 8/8（1.00）、否定 110/110（1.00）、对象替换 16/16（1.00）。
+数字 108/110（0.982，2 条在 nphoton 漏检）、单位 8/8（1.00）、否定 108/108（1.00）、对象替换 17/17（1.00）。
 对象替换首版只有 0.17，加入对照词典后提到 0.72，剩余漏检是替换到词典未收录的对象上。
 
 **重复性**：同一输入连跑 3 次，`result.json` 去掉时间戳后的内容哈希一致
-（`extract-arxiv` 案例 `3ce46b83e1beea87`；PDF + 外部断言案例 `assign-pdf` `eadfea4887acc5d4`，
-Windows 10 / Python 3.10 / poppler 抽取 / `NANOPUB_PDF=platform/input/mace.pdf`，2026-12-13 复跑确认）。
+（`extract-arxiv` 案例 `328e9c849e123c98`；PDF + 外部断言案例 `assign-pdf` `a993c69e068c468e`，
+Windows 10 / Python 3.10 / pdftotext / `NANOPUB_PDF=<QLoRA 2305.14314.pdf>`，2026-12-15 复跑确认）。
 **哈希绑定到具体提交**：改一处判定或切分就会变，所以这里同时给出 PDF 文件名；仓库不含 PDF，换一篇论文哈希就不同。
 两条案例都要一份论文 PDF（仓库不放 PDF：提交包只收文本），用 `NANOPUB_PDF=<路径>` 或把 PDF
 放进 `tests/fixtures/` 即可复现；缺 PDF 时该案例跳过，原因写进输出。
@@ -146,7 +147,9 @@ Windows 10 / Python 3.10 / poppler 抽取 / `NANOPUB_PDF=platform/input/mace.pdf
 本技能不调用模型，没有随机项，这是设计结果，不是调出来的。
 
 **尚未完成、不能声称的**：与基础 Agent 的同案例对照（平台会做）、三个官方固定案例上的运行、
-表格列对齐。以上数字来自本地自测，不构成评测成绩。
+表格列对齐、断言粒度的全面原子化（仍以整句为主）。以上数字来自本地自测，不构成评测成绩。
+另附 `BLIND-REVIEW.json`：20 条独立上下文模型盲评（与系统判定 20/20 一致、与 gold 19/20）；
+这是模型复核，不是人工标注。
 
 ## 最小调用示例
 
@@ -176,7 +179,8 @@ python scripts/run.py --input /input --out /app/output
 1. 表格列对齐：数字窗口能取到表格行，但窗口里没有列名，`96 layers` 这类断言最高只能到弱支持；
 2. 主语绑定：断言的主语与引文列举的对象不同时（SOI 作为另一类平台）判不出冲突；
 3. 官方固定案例上的实跑：输入适配已就绪，仍未在平台给的 3 个案例上跑过（本地只用模拟的 `case.json` 验过契约）。
-4. 公开仓库已建（当前推送到标签 `v2.5`，见文首链接与 `GITHUB_URL.txt`）；本轮改动在 `main` 上、提交前推送；仓库内 50 个文件（提交包 49 个，另有 `.gitignore` 不入包）。
+4. 公开仓库已建并推送（`main` 已包含本轮提交；见文首链接与 `GITHUB_URL.txt`）；仓库内 51 个文件（提交包 50 个，另有 `.gitignore` 不入包）。
+5. 断言粒度：以句子为单位，复合句视自足程度拆分（`atoms` 视图 13/120）；不做跨句推理。
 
 ## 提交包的形式约束（平台预检口径）
 
@@ -186,25 +190,26 @@ python scripts/run.py --input /input --out /app/output
 - 7 组标注数据用 `.json`（对象数组）而不是 `.jsonl`；读取端 `segments.load_rows` 两种都吃，
   运行产物里的 `spans-*.jsonl` 不受影响（那是输出，不随包提交）；
 - `.gitignore` 只留在仓库里，不进提交包；
-- 提交包 = 仓库 `main` 除 `.gitignore` 外的 **49 个文件**，单个 ≤500KB、合计约 0.8MB（以 `python preflight.py` 的实际输出为准；题面限 50 个 / 2MB）。
+- 提交包 = 仓库 `main` 除 `.gitignore` 外的 **50 个文件**，单个 ≤500KB、合计约 0.9MB（题面限 50 个 / 2MB）。
 
 ## 打包前自检（给复核的人）
 
 ```bash
 python tests/run_all.py      # 17/17
 rm -f tests/evaluation.json tests/mutation.json   # 自检产物，已 gitignore，勿随包提交
-find . -type f -not -path './.git/*' -not -path '*/__pycache__/*' -not -name '.gitignore' | wc -l   # 应为 49
+find . -type f -not -path './.git/*' -not -path '*/__pycache__/*' -not -name '.gitignore' | wc -l   # 应为 50
 ```
 
 
 ## 版本与维护
 
-- **版本**：公开仓库最新标签 `v2.5`；本次提交包取自 `main` 的 HEAD（精确哈希随提交回执记录），
-  本轮改动在提交前推送，使 GitHub 链接与提交包一致。
+- **版本**：公开仓库 `main` 已包含本次提交（精确哈希随提交回执记录）；最新标签仍为 `v2.5`，
+  GitHub 链接与提交包一致。
 - **环境**：Python 3.8+、只用标准库；PDF 需要 poppler 的 `pdftotext`（缺失时自动降级到内置解析器，
   并在 `papers[].paper.meta.text_extractor` 写明）；不调用模型，无随机项。
-- **改规则之后**：更新 `RULES.md` 的标定记录 → `python tests/run_all.py`（17/17）→ `python preflight.py`
-  → 用 preflight 产出的包重建 zip 并记录 SHA-256，再决定是否提交（提交需逐次确认）。
+- **改规则之后**：更新 `RULES.md` 的标定记录 → `python tests/run_all.py`（17/17）→ 核对包约束
+  （≤50 文件、单个 ≤500KB、合计 ≤2MB、只含 `.md/.py/.json/.txt/.sh`、无 `.jsonl`/`.gitignore`）
+  → 重建 zip 并记录 SHA-256，再决定是否提交（提交需逐次确认）。
 - **复现**：bench / 留出集的 PDF 不入库，按 `BENCH.md` 里的 SHA-256 下载；示例与 20 条样例的复跑命令在
   `EXAMPLES.md`，bench 与句子基线在 `BENCH.md`。
 - **反馈与维护**：GitHub 仓库链接（`GITHUB_URL.txt`）的 Issues；改动以 git 历史与 `RULES.md` 标定记录为准。

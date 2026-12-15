@@ -236,6 +236,13 @@ def _back_matter_and_noise_tests():
         fails.append("appendix block still extracted")
     if not any("Civil Rights" in t for t in run(span(appendix))):
         fails.append("control failed: appendix text is not extracted even without the flag")
+    # 断句残片（小写开头）与致谢/脚注不是科研断言
+    lower = "also improving model performance in case of the latter."
+    if any("also improving" in t for t in run(span(lower))):
+        fails.append("lowercase fragment extracted")
+    ack = "Lukasz and Aidan spent countless long days designing parts of the codebase for the community."
+    if any("Lukasz" in t for t in run(span(ack))):
+        fails.append("acknowledgement sentence extracted")
     return fails
 
 

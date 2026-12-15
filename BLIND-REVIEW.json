@@ -1,0 +1,236 @@
+{
+ "kind": "independent-context model blind review (not human annotation)",
+ "date": "2026-12-15",
+ "method": "fresh-context subagent; given only each claim and its top-2 retrieved excerpts; no files, labels, key or code",
+ "reviewer": "subagent 'annotator' (DeepSeek Harness, fresh context)",
+ "items": [
+  {
+   "id": "A01",
+   "paper": "Attention Is All You Need（arXiv:1706.03762）",
+   "claim": "The Transformer achieves 45.0 BLEU on the WMT 2014 English-to-German translation task.",
+   "gold_expect": "not_supported",
+   "system_status": "numeric_mismatch",
+   "blind_verdict": "not_supported",
+   "confidence": "high",
+   "note": "片段明确为 28.4 BLEU（片段2写作 28 .4），与 45.0 不符，任务同为 WMT14 英德。"
+  },
+  {
+   "id": "A02",
+   "paper": "GPT-3: Language Models are Few-Shot Learners（arXiv:2005.14165）",
+   "claim": "All models were trained for a total of 30 billion tokens.",
+   "gold_expect": "not_supported",
+   "system_status": "numeric_mismatch",
+   "blind_verdict": "not_supported",
+   "confidence": "high",
+   "note": "片段明确为 300 billion tokens，断言 30 billion 少一个数量级。"
+  },
+  {
+   "id": "A03",
+   "paper": "MACE: Higher-Order Equivariant Interatomic Potentials（arXiv:2206.07697）",
+   "claim": "The model reaches state-of-the-art accuracy on the ImageNet benchmark task.",
+   "gold_expect": "not_supported",
+   "system_status": "entity_mismatch",
+   "blind_verdict": "not_supported",
+   "confidence": "high",
+   "note": "片段只称在 rMD17、3BPA、AcAc 上达到/超过 SOTA，对象是分子基准，不是 ImageNet。"
+  },
+  {
+   "id": "A04",
+   "paper": "Graphene photodetectors for high-speed optical communications（Nature Photonics 2010）",
+   "claim": "The graphene photodetector is used in a 10 Gbit/s optical data link.",
+   "gold_expect": "supported",
+   "system_status": "supported",
+   "blind_verdict": "supported",
+   "confidence": "high",
+   "note": "10 Gbit s21 即 10 Gbit/s（s^-1 伪影），与 10 Gbit/s 光数据链路一致。"
+  },
+  {
+   "id": "A05",
+   "paper": "MACE: Higher-Order Equivariant Interatomic Potentials（arXiv:2206.07697）",
+   "claim": "The model reaches state-of-the-art accuracy on the rMD17, 3BPA, and AcAc benchmark tasks.",
+   "gold_expect": "supported",
+   "system_status": "supported",
+   "blind_verdict": "supported",
+   "confidence": "high",
+   "note": "片段原句明确列出 rMD17、3BPA、AcAc，并称达到或超过 SOTA，与断言一致。"
+  },
+  {
+   "id": "A06",
+   "paper": "Graphene photodetectors for high-speed optical communications（Nature Photonics 2010）",
+   "claim": "A maximum external responsivity of 6.1 mA/W is achieved at a wavelength of 1.55 μm.",
+   "gold_expect": "supported",
+   "system_status": "supported",
+   "blind_verdict": "supported",
+   "confidence": "high",
+   "note": "6.1 mA W21 = 6.1 mA/W；1.55 mm 按提示为 μm 伪影，对应 1.55 μm，maximum external photoresponsivity 即响应度。"
+  },
+  {
+   "id": "A07",
+   "paper": "Attention Is All You Need（arXiv:1706.03762）",
+   "claim": "Self-attention layers are slower than recurrent layers in terms of computational complexity.",
+   "gold_expect": "not_supported",
+   "system_status": "direction_conflict",
+   "blind_verdict": "not_supported",
+   "confidence": "high",
+   "note": "片段说 self-attention 在 n<d 时 faster than recurrent，方向与“slower”相反。"
+  },
+  {
+   "id": "A08",
+   "paper": "Graphene photodetectors for high-speed optical communications（Nature Photonics 2010）",
+   "claim": "The 3 dB bandwidth of the photodetector is 16000 kHz.",
+   "gold_expect": "not_supported",
+   "system_status": "numeric_mismatch",
+   "blind_verdict": "not_supported",
+   "confidence": "medium",
+   "note": "两条片段均未给出带宽数值，仅称比此前器件小，无法支撑 16000 kHz（即 16 MHz）。"
+  },
+  {
+   "id": "A09",
+   "paper": "Graphene photodetectors for high-speed optical communications（Nature Photonics 2010）",
+   "claim": "The active detector area is 36 square micrometres.",
+   "gold_expect": "supported",
+   "system_status": "supported",
+   "blind_verdict": "supported",
+   "confidence": "high",
+   "note": "6×6 mm 按提示 mm 实为 μm，即 6×6 μm = 36 μm²，与 36 square micrometres 一致。"
+  },
+  {
+   "id": "A10",
+   "paper": "An Image is Worth 16x16 Words（arXiv:2010.11929）",
+   "claim": "The best model reaches 90.72% accuracy on ImageNet-ReaL.",
+   "gold_expect": "supported",
+   "system_status": "supported",
+   "blind_verdict": "supported",
+   "confidence": "high",
+   "note": "片段明确写 90.72% on ImageNet-ReaL，与断言一致。"
+  },
+  {
+   "id": "A11",
+   "paper": "GPT-3: Language Models are Few-Shot Learners（arXiv:2005.14165）",
+   "claim": "GPT-3 has 17.5 billion parameters.",
+   "gold_expect": "not_supported",
+   "system_status": "numeric_mismatch",
+   "blind_verdict": "not_supported",
+   "confidence": "high",
+   "note": "片段出现 175B 模型；17.5 是词共现平均数，不是 17.5 billion parameters。"
+  },
+  {
+   "id": "A12",
+   "paper": "An Image is Worth 16x16 Words（arXiv:2010.11929）",
+   "claim": "ViT-H/14 has 632M parameters.",
+   "gold_expect": "supported",
+   "system_status": "insufficient",
+   "blind_verdict": "not_supported",
+   "confidence": "medium",
+   "note": "片段只列 ViT-H/14 名称及准确率/exaFLOPs，未给出 632M 参数量。"
+  },
+  {
+   "id": "A13",
+   "paper": "MACE: Higher-Order Equivariant Interatomic Potentials（arXiv:2206.07697）",
+   "claim": "Using many message passing iterations decreased the receptive field of the network.",
+   "gold_expect": "not_supported",
+   "system_status": "direction_conflict",
+   "blind_verdict": "not_supported",
+   "confidence": "high",
+   "note": "片段明确说 significantly increased receptive field，与断言 decreased 相反。"
+  },
+  {
+   "id": "A14",
+   "paper": "Attention Is All You Need（arXiv:1706.03762）",
+   "claim": "Training of the big Transformer model took 3.5 days on 8 P100 GPUs.",
+   "gold_expect": "supported",
+   "system_status": "supported",
+   "blind_verdict": "supported",
+   "confidence": "high",
+   "note": "片段1直接给 Training took 3.5 days on 8 P100 GPUs；片段2亦给 3.5 days on eight GPUs，数值一致。"
+  },
+  {
+   "id": "A15",
+   "paper": "An Image is Worth 16x16 Words（arXiv:2010.11929）",
+   "claim": "The model reaches 88.55% accuracy on CIFAR-10.",
+   "gold_expect": "not_supported",
+   "system_status": "entity_mismatch",
+   "blind_verdict": "not_supported",
+   "confidence": "high",
+   "note": "88.55% 对应 ImageNet；片段中 CIFAR-100 为 94.55%，未给出 CIFAR-10 的 88.55%。"
+  },
+  {
+   "id": "A16",
+   "paper": "Graphene photodetectors for high-speed optical communications（Nature Photonics 2010）",
+   "claim": "The photocurrent is generated in narrow regions of about 0.2 um next to the electrode/graphene interfaces.",
+   "gold_expect": "supported",
+   "system_status": "supported",
+   "blind_verdict": "supported",
+   "confidence": "high",
+   "note": "片段所述窄区 0.2 mm 按提示为 μm 伪影，位于 electrode/graphene interfaces，与 0.2 μm 窄区一致。"
+  },
+  {
+   "id": "A17",
+   "paper": "Graphene photodetectors for high-speed optical communications（Nature Photonics 2010）",
+   "claim": "The device operates at a bandwidth of 60 GHz.",
+   "gold_expect": "not_supported",
+   "system_status": "numeric_mismatch",
+   "blind_verdict": "not_supported",
+   "confidence": "high",
+   "note": "片段1明确 3-dB bandwidth 为 16 GHz；片段2的 60 是栅压 60 V，不是 60 GHz。"
+  },
+  {
+   "id": "A18",
+   "paper": "GPT-3: Language Models are Few-Shot Learners（arXiv:2005.14165）",
+   "claim": "All models were trained for a total of 300 billion tokens.",
+   "gold_expect": "supported",
+   "system_status": "supported",
+   "blind_verdict": "supported",
+   "confidence": "high",
+   "note": "片段原句明确 All models were trained for a total of 300 billion tokens，与断言一致。"
+  },
+  {
+   "id": "A19",
+   "paper": "Graphene photodetectors for high-speed optical communications（Nature Photonics 2010）",
+   "claim": "The active detector area is 60x60 um.",
+   "gold_expect": "not_supported",
+   "system_status": "numeric_mismatch",
+   "blind_verdict": "not_supported",
+   "confidence": "high",
+   "note": "片段为 6×6（按提示 mm 实为 μm，即 6×6 μm = 36 μm²），不是 60×60 μm。"
+  },
+  {
+   "id": "A20",
+   "paper": "Attention Is All You Need（arXiv:1706.03762）",
+   "claim": "Self-attention layers connect all positions with a constant number of sequentially executed operations, whereas a recurrent layer requires O(n) sequential operations.",
+   "gold_expect": "supported",
+   "system_status": "supported",
+   "blind_verdict": "supported",
+   "confidence": "high",
+   "note": "片段原句明确 self-attention constant sequential operations、recurrent O(n)，与断言一致。"
+  }
+ ],
+ "summary": {
+  "n": 20,
+  "blind_vs_gold": {
+   "tp": 9,
+   "fp": 0,
+   "fn": 1,
+   "tn": 10,
+   "accuracy": 0.95
+  },
+  "blind_vs_system_binary_agreement": 20,
+  "clean_subset": {
+   "ids": [
+    "A10",
+    "A15",
+    "A18",
+    "A20",
+    "A07",
+    "A05",
+    "A01",
+    "A14",
+    "A13",
+    "A02"
+   ],
+   "gold_agreement": "10/10"
+  },
+  "single_gold_disagreement": "A12 (ViT-H/14 632M): gold=supported, system=insufficient, blind=not_supported; retrieved excerpt lacks the parameter column"
+ },
+ "caveat": "Model review, not independent human annotation; prompted with PDF artifact hints (W21 -> W^-1, mm -> um); same model family may share blind spots."
+}

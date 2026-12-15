@@ -31,6 +31,13 @@ CLAIM_VERB = re.compile(
     r"|(达到|表明|显示|提高|降低|优于|需要|采用|使用|证明|报道|提出|实现|测得|获得|给出|"
     r"说明|发现|认为|可达|高达|约为|受限于|增至|提升|为|是)", re.I)
 SKIP_START = re.compile(r"^(fig(ure)?|table|algorithm|appendix|references|abstract)\b", re.I)
+
+# 2026-12-15：抽取噪声。致谢/脚注/机构名不是科研断言；小写开头多是断句残片；
+# 重复词组是 PDF 抽取把图内文字/表头拼坏的指纹。
+ACK_NOISE = re.compile(r"\b(thank(?:s|ed|ing)?|grateful|acknowledg\w*|funded(?:\s+by)?|funding|"
+                       r"sponsored|equal\s+contribution|corresponding\s+author|"
+                       r"work\s+performed\s+while|spent\s+countless)\b", re.I)
+REPEAT_NOISE = re.compile(r"\b(\w+(?:\s+\w+){1,2})\s+\1\b", re.I)
 SYMBOLS = set("=+^_{}\\|<>[]$§")
 RESULTS_HINT = re.compile(r"result|conclusion|discussion|experiment|evaluation|abstract|analysis", re.I)
 INTRO_HINT = re.compile(r"introduction|background|related", re.I)
@@ -606,6 +613,11 @@ def is_claim_like(s):
         return False
     if s.startswith(">") or SKIP_START.match(s):
         return False
+    first = re.match(r"[^A-Za-z\u4e00-\u9fff]*([A-Za-z\u4e00-\u9fff])", s)
+    if first and first.group(1).islower():
+        return False                                   # "also improving…"、"it performs…"：断句残片
+    if ACK_NOISE.search(s) or REPEAT_NOISE.search(s):
+        return False
     # 网址、DOI、以年份引文开头的句子：不是论文的结论陈述
     if re.search(r"https?://|www\.|doi\.org|\barXiv:", s):
         return False
@@ -636,6 +648,7 @@ CITE_HINT = re.compile(r"et al\.|\((?:[^)]{0,24}?)(?:19|20)\d{2}[a-z]?(?:[;,][^)
 QA_STOP = set("what which how when where who why whether does do did is are was were can could should "
               "will would has have had the a an of in on at to for with by from and or as its their our "
               "we it this that these those be been being there here about into than then also "
+              "device devices "
               "use used using uses achieve achieved achieves get gets obtain obtained require requires "
               "work works give gives show shows mean means happen happens make makes take takes "
               "add adds added increase increases increased reduce reduces reduced".split())
@@ -653,38 +666,61 @@ def qa_query(text):
                     if w.lower() not in QA_STOP)
 
 
+def _qa_tokens(text):
+    """QA 词元：保留连字符复合词（GPT-3），但把 "3-dB" 这类数字-单位拆出 "3","db"（两侧一致）。"""
+    out = []
+    for w in re.findall(r"[A-Za-z0-9][A-Za-z0-9.\-]*", str(text or "")):
+        wl = w.lower()
+        out.append(wl)
+        m = re.match(r"^(\d+(?:\.\d+)?)-([a-z]+)$", wl)
+        if m:
+            out.extend([m.group(1), m.group(2)])
+    return out
+
+
+def _qa_match(q, x):
+    """查询词命中：相同，或查询词包含在句子词里（responsivity ⊂ photoresponsivity）。"""
+    return q == x or (len(q) >= 5 and q in x)
+
+
 def answer_question(question, spans, max_sentences=400):
-    """在全文句子里挑最能回答问题的句子。返回 {sentence, span_id, page, section, score, numeric}。"""
+    """在全文句子里挑最能回答问题的句子。
+
+    返回 {sentence, span_id, page, section, score, cov, bigram, focus, focus_hit, numeric}。
+    2026-12-15：连字符数字-单位两侧一致（3-dB / 3 dB）、方向性词形匹配、跳过目录行、
+    focus=查询最后一个实词（"3 dB bandwidth of the device" → bandwidth），由调用方门槛要求命中。
+    """
     query = qa_query(question)
-    qw = {w.lower() for w in re.findall(r"[A-Za-z0-9][A-Za-z0-9.\-]*", query) if len(w) > 1}
+    tokens_q = [w for w in _qa_tokens(query) if w not in QA_STOP]
+    qw = set(tokens_q)
     cjk = re.findall(r"[\u4e00-\u9fff]{2,}", str(question or ""))
     wants_num = bool(QA_NUMERIC.search(str(question or "")) or re.search(r"(多少|几|百分比|比例)", str(question or "")))
     if not qw and not cjk:
         return None
+    focus = tokens_q[-1] if tokens_q else ""
     best = None
-    tokens_q = [w.lower() for w in re.findall(r"[A-Za-z0-9][A-Za-z0-9.\-]*", query) if len(w) > 1]
     for u in spans[:max_sentences]:
         for sent in split_sentences(u["text"]):
             if len(sent) < 25 or segments.is_caption(sent) or looks_citation(sent):
                 continue
-            # 表格行（"52.0/28.0/44.5 51.3/..."）不是回答句：数值密度高或有数字串
-            if segments.has_numeric_run(sent):
+            # 表格行（"52.0/28.0/44.5 51.3/..."）、目录行不是回答句
+            if segments.has_numeric_run(sent) or segments.looks_like_toc(sent):
                 continue
             sym, digit, _short = _junk_ratio(sent)
             if digit > 0.15 or sym > 0.06:
                 continue
-            tokens_s = [w.lower() for w in re.findall(r"[A-Za-z0-9][A-Za-z0-9.\-]*", sent) if len(w) > 1]
+            tokens_s = _qa_tokens(sent)
             sw = set(tokens_s)
             if not qw:
                 continue
-            hit = len(qw & sw)
-            if hit == 0:
+            hits = sum(1 for q in qw if any(_qa_match(q, x) for x in sw))
+            if hits == 0:
                 continue
-            cov = hit / float(len(qw))
-            # 短语匹配（bigram）能区分"trainable parameters"和只沾到其中一个词的长句
+            cov = hits / float(len(qw))
             qb = {a + " " + b for a, b in zip(tokens_q, tokens_q[1:])}
             sb = {a + " " + b for a, b in zip(tokens_s, tokens_s[1:])}
             bigram = (len(qb & sb) / float(len(qb))) if qb else 0.0
+            focus_hit = bool(focus) and any(_qa_match(focus, x) for x in sw)
             sc = 0.55 * cov + 0.45 * bigram
             if wants_num and salient_numbers(sent):
                 sc += 0.25
@@ -694,6 +730,7 @@ def answer_question(question, spans, max_sentences=400):
                 best = {"sentence": sent.strip(), "span_id": u.get("id"), "page": u.get("page"),
                         "section": u.get("section"), "score": round(sc, 3),
                         "cov": round(cov, 3), "bigram": round(bigram, 3),
+                        "focus": focus, "focus_hit": focus_hit,
                         "numeric": bool(salient_numbers(sent))}
     return best
 
@@ -1235,19 +1272,44 @@ def _subject_of(clause):
     return subj.strip(" ,;:") or None
 
 
+def _clause_partition(sent):
+    """在 CLAUSE_SPLIT 的边界上做 DP：找出"每段都自足"的最多段划分。
+
+    比"所有段都自足才拆"宽松：像 "...ResNet50; it performs ..., but better on 90M+ subsets."
+    里 "but better..." 不是自足段，不再因此整句放弃；可以保留成 [第一段, "it performs ... but better ..."]。
+    返回 [(text, start, end)]；切不出 ≥2 段返回 []。
+    """
+    pos, pieces = 0, []
+    for m in CLAUSE_SPLIT.finditer(sent):
+        pieces.append((pos, m.start()))
+        pos = m.end()
+    pieces.append((pos, len(sent)))
+    n = len(pieces)
+    if n < 2:
+        return []
+    dp = {n: []}
+    for i in range(n - 1, -1, -1):
+        best = None
+        for j in range(i + 1, n + 1):
+            a, b = pieces[i][0], pieces[j - 1][1]
+            text = sent[a:b].strip(" ,;")
+            if j not in dp or not _self_contained(text):
+                continue
+            cand = [(text, a, b)] + dp[j]
+            if best is None or len(cand) > len(best):
+                best = cand
+        if best is not None:
+            dp[i] = best
+    sol = dp.get(0) or []
+    return sol if len(sol) >= 2 else []
+
+
 def atomic_clauses(sentence):
     """把复合句拆成原子断言候选：[(text, parts_or_None, start, end)]。"""
     sent = sentence.strip()
-    parts0 = [p.strip(" ,;") for p in CLAUSE_SPLIT.split(sent) if p.strip(" ,;")]
-    if len(parts0) >= 2 and all(_self_contained(p) for p in parts0):
-        out = []
-        pos = 0
-        for piece in parts0:
-            i = sent.find(piece, pos)
-            out.append((piece, None, i if i >= 0 else None, (i + len(piece)) if i >= 0 else None))
-            if i >= 0:
-                pos = i + len(piece)
-        return out
+    part = _clause_partition(sent)
+    if part:
+        return [(text, None, a, b) for text, a, b in part]
     if len(sent) < 110:
         return [(sent, None, 0, len(sent))]
     for m in CONJ_SPLIT.finditer(sent):
@@ -1282,6 +1344,8 @@ def extract_claims(units, max_claims=20, min_score=0.4):
         # 以及文献区之后的附录/数据样本。从它们抽"断言"只会得到表格行和示例文本。
         if u.get("back_matter") or u.get("table_window") or u.get("chunk_window"):
             continue
+        if re.search(r"acknowledg|author contribution", str(u.get("section") or ""), re.I):
+            continue
         unit_caption = segments.is_caption(u["text"])
         for sent in split_sentences(u["text"]):
             if not is_claim_like(sent) or looks_citation(sent) or SAMPLE_LABEL.match(sent):
@@ -1308,6 +1372,9 @@ def extract_claims(units, max_claims=20, min_score=0.4):
                 continue
             clauses = atomic_clauses(sent)
             for k, (s, parts_k, st_k, en_k) in enumerate(clauses):
+                first_c = re.match(r"[^A-Za-z\u4e00-\u9fff]*([A-Za-z\u4e00-\u9fff])", s)
+                if (first_c and first_c.group(1).islower()) or ACK_NOISE.search(s) or REPEAT_NOISE.search(s):
+                    continue                      # 拆出来的子句也要过同样的噪声闸（"it performs…"）
                 sc = score_claim(s, u.get("section", ""))
                 if sc < min_score:
                     continue
