@@ -886,7 +886,7 @@ poppler 的查找顺序（`caseio._find_poppler`）：PATH → 同名环境变�
 
 1. 去掉疑问词与停用词，剩余实词作为查询；
 2. 在全文句子上打分：`0.55 × 实词覆盖率 + 0.45 × 短语(bigram)覆盖率`；数量型问题（how many / what percentage / 多少 / 百分比）命中数字再 +0.25；
-3. 门槛：实词覆盖 ≥0.6 且短语覆盖 ≥0.25，才算找到答案（`status=supported, reason=answered_from_source`）；
+3. 门槛：实词覆盖 ≥0.6 且短语覆盖 ≥0.25，**或**实词覆盖 ≥0.9（短语可为 0），才算找到答案（`status=supported, reason=answered_from_source`）；后者覆盖 “How many parameters does GPT-3 have?” 这类与答案句没有相邻词对的问题；
 4. 表格行（数字串/数字密度 >15%）、图注、引文句不作为回答句；
 5. 找不到就 `insufficient`，`review_needed=true`，不编答案。
 
@@ -1072,3 +1072,29 @@ require 1、propose 1、evaluate 1、null 19。
 - `EXAMPLES.md` 追加「20 条断言样例集」：Transformer 论文（arXiv:1706.03762）真实运行 20 条断言，
   带状态、页码、主体/关系/类型、最短片段；输入 SHA-256 与复跑命令写在节首；
 - 该样例由本版脚本现场跑出（20/20 supported），不是平台正式案例结果。
+
+
+## 2.20 bench 句子基线（2026-12-15）
+
+`python scripts/baseline.py --bench <PDF/TXT 目录>`：与"72 条 gold 词面基线"并列的第二层对照，回答
+"在真实 PDF 上，技能相对朴素句子抽取多给了什么"。
+
+- 同一读取器（pdftotext/builtin）与同一 `segments` 切分；
+- 句子基线：`is_claim_like` + 含 ≥1 个 `salient_numbers` 的句子，按数字个数取前 20 条；
+  **不去重、不拆原子、不做单位/极性/条件检查、不抽标题/作者、不产 minimal_span/SVO/relation_type/checks**；
+- 本技能：同一命令跑 `--mode extract --max-claims 20` 的结果。
+
+六篇 bench 实测（120 条）：篇均长度 216.8 → 180.6、含 and/while/but/whereas 83 → 76、近重复对 1 → 0、
+带 `minimal_span` 0 → 62、带主体/关系/类型 0 → 119、带 checks/confidence_basis 0 → 120。
+
+边界：句子基线是"句子倾倒式"近似，**不是平台的基础 Agent 对照**；后三项的 0 是定义使然，
+用时也不可比（技能还做 PDF 抽取、标题作者与判定）。结果表写在 `BENCH.md`。
+
+
+## 2.21 维护与复跑（2026-12-15）
+
+- 改判定/切分后先跑 `python tests/run_all.py`（17/17）再跑 `python preflight.py`，两者都过才允许提交；
+- 示例（`EXAMPLES.md`）与 20 条样例从真实运行重生成；bench（`BENCH.md`）从 6 篇 PDF 重跑并核对哈希；
+- `scripts/baseline.py --bench <目录>` 重跑句子基线对照；结果与 `BENCH.md` 表一致才提交；
+- 提交包 49 文件、单文件 ≤500KB、合计 ≤2MB；`.gitignore`/`.jsonl` 不入包；
+- 提交次数与分数以平台回执为准，不把本地自测写成"评测分数"。

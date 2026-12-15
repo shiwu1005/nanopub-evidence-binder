@@ -176,7 +176,7 @@ python scripts/run.py --input /input --out /app/output
 1. 表格列对齐：数字窗口能取到表格行，但窗口里没有列名，`96 layers` 这类断言最高只能到弱支持；
 2. 主语绑定：断言的主语与引文列举的对象不同时（SOI 作为另一类平台）判不出冲突；
 3. 官方固定案例上的实跑：输入适配已就绪，仍未在平台给的 3 个案例上跑过（本地只用模拟的 `case.json` 验过契约）。
-4. 公开仓库已建并推送（见文首链接与 `GITHUB_URL.txt`）；仓库内 50 个文件（提交包 49 个，另有 `.gitignore` 不入包）。
+4. 公开仓库已建（当前推送到标签 `v2.5`，见文首链接与 `GITHUB_URL.txt`）；本轮改动在 `main` 上、提交前推送；仓库内 50 个文件（提交包 49 个，另有 `.gitignore` 不入包）。
 
 ## 提交包的形式约束（平台预检口径）
 
@@ -195,3 +195,19 @@ python tests/run_all.py      # 17/17
 rm -f tests/evaluation.json tests/mutation.json   # 自检产物，已 gitignore，勿随包提交
 find . -type f -not -path './.git/*' -not -path '*/__pycache__/*' -not -name '.gitignore' | wc -l   # 应为 49
 ```
+
+
+## 版本与维护
+
+- **版本**：公开仓库最新标签 `v2.5`；本次提交包取自 `main` 的 HEAD（精确哈希随提交回执记录），
+  本轮改动在提交前推送，使 GitHub 链接与提交包一致。
+- **环境**：Python 3.8+、只用标准库；PDF 需要 poppler 的 `pdftotext`（缺失时自动降级到内置解析器，
+  并在 `papers[].paper.meta.text_extractor` 写明）；不调用模型，无随机项。
+- **改规则之后**：更新 `RULES.md` 的标定记录 → `python tests/run_all.py`（17/17）→ `python preflight.py`
+  → 用 preflight 产出的包重建 zip 并记录 SHA-256，再决定是否提交（提交需逐次确认）。
+- **复现**：bench / 留出集的 PDF 不入库，按 `BENCH.md` 里的 SHA-256 下载；示例与 20 条样例的复跑命令在
+  `EXAMPLES.md`，bench 与句子基线在 `BENCH.md`。
+- **反馈与维护**：GitHub 仓库链接（`GITHUB_URL.txt`）的 Issues；改动以 git 历史与 `RULES.md` 标定记录为准。
+- **限制**：见 `RULES.md` 失效模式与上面「已知缺口」；`tests/evaluate.py` 的 72 条为自标自测，
+  不等于平台评测分数。
+- **包约束**：≤50 个文本文件、单个 ≤500KB、合计 ≤2MB、无符号链接；`.gitignore` 与 `.jsonl` 不入包。

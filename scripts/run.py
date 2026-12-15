@@ -64,7 +64,10 @@ def judge_claims(texts, spans, taus, topk=3, mode="extract"):
             qa = claimmod.answer_question(c["text"], spans)
             retrieval = retrieval or "sentence-qa"
             # 严格门槛：词覆盖 ≥0.7 且短语覆盖 ≥0.4；不够就宁可说 insufficient
-            if qa and qa.get("cov", 0) >= 0.6 and qa.get("bigram", 0) >= 0.25:
+            # 实词全覆盖（cov >= 0.9）时允许 bigram 为 0：
+            # "How many parameters does GPT-3 have?" 与答案句没有相邻词对，但问题实词全命中。
+            if qa and ((qa.get("cov", 0) >= 0.6 and qa.get("bigram", 0) >= 0.25)
+                       or qa.get("cov", 0) >= 0.9):
                 unit = {"id": qa.get("span_id"), "text": qa["sentence"],
                         "page": qa.get("page"), "section": qa.get("section")}
                 ranked = [{"unit": unit, "vec": 0.0, "lex": qa.get("score", 0.0),

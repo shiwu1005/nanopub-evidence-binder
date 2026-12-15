@@ -2,6 +2,7 @@
 
 不评价科研质量，只保证"每次运行都产出可解析、可追责的结果"。
 """
+import io
 import json
 import os
 import sys
@@ -12,6 +13,7 @@ sys.path.insert(0, os.path.join(ROOT, "scripts"))
 
 import segments
 import claims
+import baseline
 import units
 import run as runner
 
@@ -19,6 +21,56 @@ STATUSES = {"supported", "weak_support", "numeric_mismatch", "unit_mismatch", "e
             "direction_conflict", "polarity_conflict", "insufficient"}
 FIXTURE = os.path.join(HERE, "fixtures", "attention.txt")
 GOLD = os.path.join(HERE, "attention")
+
+
+def baseline_checks(failures):
+    """句子基线：同一读取器下，naive_claims 只从原句里取含数字的句子，不产生新文本。"""
+    text = io.open(os.path.join(HERE, "fixtures", "vit-excerpt.txt"), encoding="utf-8").read()
+    spans = {u["id"]: u for u in segments.make_spans(segments.segment(text))}
+    naive = baseline.naive_claims(text)
+    if not 1 <= len(naive) <= 20:
+        failures.append("baseline: naive_claims count %d" % len(naive))
+    for c in naive:
+        if not claims.salient_numbers(c["text"]):
+            failures.append("baseline: naive claim without number")
+        span = spans.get(c.get("span_id"))
+        if span and c["text"] not in span["text"]:
+            failures.append("baseline: naive claim not verbatim in its span")
+
+
+def qa_checks(failures):
+    """问题式输入回归：用 fixtures 的真实材料验证“找回答句 / 找不到就说 insufficient”。"""
+    cases = [
+        ("gpt3.txt", "How many parameters does GPT-3 have?", "supported", "175 billion"),
+        ("vit-excerpt.txt", "What accuracy does the best model reach on ImageNet?", "supported", "88.55%"),
+        ("nphoton-default.txt", "What is the maximum external responsivity?", "supported", "6.1 mA"),
+        ("attention.txt", "What BLEU score does the model achieve on WMT 2014 English-to-German translation?",
+         "supported", "BLEU score of 28"),
+        ("attention.txt", "What is the accuracy on GPT-3?", "insufficient", None),
+        ("gpt3.txt", "What is the accuracy on ImageNet?", "insufficient", None),
+    ]
+    cache = {}
+    for fname, question, expect, needle in cases:
+        if fname not in cache:
+            text = io.open(os.path.join(HERE, "fixtures", fname), encoding="utf-8").read()
+            sp = segments.make_spans(segments.segment(text))
+            cache[fname] = {u["id"]: u for u in sp}
+        spans_by_id = cache[fname]
+        qa = claims.answer_question(question, list(spans_by_id.values()))
+        found = bool(qa and ((qa.get("cov", 0) >= 0.6 and qa.get("bigram", 0) >= 0.25)
+                             or qa.get("cov", 0) >= 0.9))
+        status = "supported" if found else "insufficient"
+        if status != expect:
+            failures.append("qa: %s -> %s (expected %s, cov=%s bigram=%s)" % (
+                question[:40], status, expect, (qa or {}).get("cov"), (qa or {}).get("bigram")))
+            continue
+        if expect == "supported":
+            ans = (qa or {}).get("sentence") or ""
+            span = spans_by_id.get((qa or {}).get("span_id"))
+            if not ans or not span or ans not in span["text"]:
+                failures.append("qa: answer not verbatim in its span: %r" % ans[:60])
+            if needle and needle not in ans:
+                failures.append("qa: expected %r in answer: %r" % (needle, ans[:80]))
 
 
 def meta_checks(failures):
@@ -101,6 +153,8 @@ def main():
 
     units_checks(failures)
     meta_checks(failures)
+    baseline_checks(failures)
+    qa_checks(failures)
 
     # 导出结构
     npub = runner.to_nanopubs(asg)

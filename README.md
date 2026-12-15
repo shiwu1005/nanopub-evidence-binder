@@ -58,6 +58,7 @@ python tests/run_all.py        # 一次跑完全部自检
 |---|---|
 | `SKILL.md` | 用途、输入、模式、输出、运行方式 |
 | `RULES.md` | 切分与判定规则、阈值、标定记录、失效模式 |
+| `SUBMISSION.md` | 作品说明（好任务/好作品/好效果）、已知缺口、版本与维护 |
 | `schema/record.schema.json` | `result.json` 的结构约束 |
 | `scripts/segments.py` | 块与句组切分、表格数字窗口 |
 | `scripts/retrieve.py` | 混合检索（0.6 向量 + 0.4 词面 + 数字覆盖加权） |
@@ -68,7 +69,7 @@ python tests/run_all.py        # 一次跑完全部自检
 | `scripts/tables.py` | 表格行绑定（保守） |
 | `scripts/caseio.py` | 输入适配与来源元数据 |
 | `scripts/run.py` | 运行入口与导出 |
-| `scripts/baseline.py` | 无方法基线（只按词面重合判支持），用于量"使用增益" |
+| `scripts/baseline.py` | 无方法基线：72 条 gold 上的词面重合基线，以及 `--bench` 的句子基线（用于量“使用增益”） |
 | `tests/` | 17 个自检脚本、7 组标注（72 条，`tests/gold.json`）、5 份论文文本夹具 |
 | `EXAMPLES.md` | 三例实际输出（真实 PDF 页码 / 纯文本 / 证据不足），含可重跑命令 |
 | `EVIDENCE.md` | 评分维度 → 证据对照表，每条都指到可重跑的脚本 |
