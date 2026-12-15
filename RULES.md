@@ -925,5 +925,10 @@ poppler 的查找顺序（`caseio._find_poppler`）：PATH → 同名环境变�
 | case 里 papers 为空 | `status=failed`、`errors[{kind:no_papers}]` | 之前 errors 为空、只有 warnings，已补 |
 | 超长文本（62 万字符、重复 3000 段） | 0.71s 跑完、去重后 2 条断言 | 近重复合并生效，输出不爆炸 |
 | 不存在的 --input 目录 | argparse 直接报错退出（exit 2） | 不产生半成品 result.json |
+| 加密 PDF（/Encrypt，poppler 打不开） | `failed` + `errors[{kind:text_unavailable}]`，detail 含 "encrypted" 与 poppler 原文 | 不再退回内置解析器去解密文乱码；也不产出假断言 |
+| 截断/损坏 PDF | 仍可降级到内置解析器，但 warning 写明 `pdftotext did not run: <原因>` | 不再一律写成 "pdftotext missing" |
+| 降级场景（pdftotext 未运行） | warning 带 `caseio.LAST_PDF_FALLBACK` 里的真实原因 | 区分"缺失"与"失败" |
 
 规则：**有论文但没有断言 ≠ complete**。`status=complete` 现在要求"有论文、无致命错误、且至少抽到一条断言"。
+
+以上矩阵对应的回归测试：`tests/pdf_edge.py`（17 个测试文件全部跑通）。

@@ -487,8 +487,9 @@ def main():
                 if extractor != "text":                 # 记录文本从哪一层来，兜底要标出来
                     job["text_extractor"] = extractor
                     if extractor.startswith("builtin"):
-                        warnings.append("%s: pdftotext missing, used builtin extractor (%s)"
-                                        % (job.get("id") or job.get("path"), extractor))
+                        reason = caseio.LAST_PDF_FALLBACK[0] or "pdftotext unavailable"
+                        warnings.append("%s: used builtin extractor (%s); pdftotext did not run: %s"
+                                        % (job.get("id") or job.get("path"), extractor, reason))
             except (RuntimeError, OSError) as e:
                 # 静默跳过会让平台上的结果变成"0 篇论文、0 条断言"，看起来像正常完成。
                 msg = "cannot read %s: %s" % (job.get("path"), e)

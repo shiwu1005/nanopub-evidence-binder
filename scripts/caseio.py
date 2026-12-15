@@ -27,6 +27,9 @@ YEAR_RE = re.compile(r"(?:©|\(c\)|copyright|published|received|accepted)[^\d]{0
 ANY_YEAR = re.compile(r"\b((?:19|20)\d{2})\b")
 
 
+LAST_PDF_FALLBACK = [None]
+
+
 def _find_poppler(name):
     """找 pdftotext：PATH → 环境变量 → 运行时自带的 poppler（不在 PATH 里）。"""
     exe = shutil.which(name)
@@ -109,6 +112,14 @@ def read_text_with_source(path, layout=False):
             return pdftotext(path, layout=layout), "pdftotext"
         except RuntimeError as exc:
             first = exc
+            # 加密 PDF：poppler 打不开时不要退回内置解析器（解出来的是密文乱码）
+            try:
+                with open(path, "rb") as fh:
+                    head = fh.read(8192)
+            except OSError:
+                head = b""
+            if b"/Encrypt" in head:
+                raise RuntimeError("PDF is encrypted and pdftotext could not open it (%s)" % exc)
             if want == "poppler":
                 raise
     try:
@@ -116,6 +127,7 @@ def read_text_with_source(path, layout=False):
         text, stats = pdffallback.extract(path)
     except Exception as e:                        # 兜底自身出错也不能挡住报错
         raise RuntimeError("%s; builtin extractor crashed: %s" % (first, e))
+    LAST_PDF_FALLBACK[0] = str(first)[:160]
     if text:
         return text, "builtin(%d chars, %s streams)" % (len(text), stats.get("text_streams"))
     raise RuntimeError("%s; builtin extractor unusable (%s)"
