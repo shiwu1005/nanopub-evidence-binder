@@ -633,6 +633,71 @@ RESULT_METRIC = re.compile(
 CITE_HINT = re.compile(r"et al\.|\((?:[^)]{0,24}?)(?:19|20)\d{2}[a-z]?(?:[;,][^)]*)?\)")
 
 
+QA_STOP = set("what which how when where who why whether does do did is are was were can could should "
+              "will would has have had the a an of in on at to for with by from and or as its their our "
+              "we it this that these those be been being there here about into than then also "
+              "use used using uses achieve achieved achieves get gets obtain obtained require requires "
+              "work works give gives show shows mean means happen happens make makes take takes "
+              "add adds added increase increases increased reduce reduces reduced".split())
+QA_QWORDS = re.compile(r"\b(what|which|how many|how much|how long|how fast|how large|when|where|who|why|"
+                       r"whether|does|do|did|is|are|was|were|can|could|should|will|would|has|have|had)\b", re.I)
+QA_NUMERIC = re.compile(r"\b(how many|how much|what percentage|what proportion|what fraction|what number|"
+                        r"how large|how long|how fast|how accurate|what accuracy|how high|how low)\b", re.I)
+
+
+def qa_query(text):
+    """问句 → 检索用查询（去掉疑问词与停用词）。"""
+    q = QA_QWORDS.sub(" ", str(text or ""))
+    q = re.sub(r"[?？]", " ", q)
+    return " ".join(w for w in re.findall(r"[A-Za-z0-9][A-Za-z0-9.\-]*", q)
+                    if w.lower() not in QA_STOP)
+
+
+def answer_question(question, spans, max_sentences=400):
+    """在全文句子里挑最能回答问题的句子。返回 {sentence, span_id, page, section, score, numeric}。"""
+    query = qa_query(question)
+    qw = {w.lower() for w in re.findall(r"[A-Za-z0-9][A-Za-z0-9.\-]*", query) if len(w) > 1}
+    cjk = re.findall(r"[\u4e00-\u9fff]{2,}", str(question or ""))
+    wants_num = bool(QA_NUMERIC.search(str(question or "")) or re.search(r"(多少|几|百分比|比例)", str(question or "")))
+    if not qw and not cjk:
+        return None
+    best = None
+    tokens_q = [w.lower() for w in re.findall(r"[A-Za-z0-9][A-Za-z0-9.\-]*", query) if len(w) > 1]
+    for u in spans[:max_sentences]:
+        for sent in split_sentences(u["text"]):
+            if len(sent) < 25 or segments.is_caption(sent) or looks_citation(sent):
+                continue
+            # 表格行（"52.0/28.0/44.5 51.3/..."）不是回答句：数值密度高或有数字串
+            if segments.has_numeric_run(sent):
+                continue
+            sym, digit, _short = _junk_ratio(sent)
+            if digit > 0.15 or sym > 0.06:
+                continue
+            tokens_s = [w.lower() for w in re.findall(r"[A-Za-z0-9][A-Za-z0-9.\-]*", sent) if len(w) > 1]
+            sw = set(tokens_s)
+            if not qw:
+                continue
+            hit = len(qw & sw)
+            if hit == 0:
+                continue
+            cov = hit / float(len(qw))
+            # 短语匹配（bigram）能区分"trainable parameters"和只沾到其中一个词的长句
+            qb = {a + " " + b for a, b in zip(tokens_q, tokens_q[1:])}
+            sb = {a + " " + b for a, b in zip(tokens_s, tokens_s[1:])}
+            bigram = (len(qb & sb) / float(len(qb))) if qb else 0.0
+            sc = 0.55 * cov + 0.45 * bigram
+            if wants_num and salient_numbers(sent):
+                sc += 0.25
+            if re.search(r"\b(is|are|was|were|has|have|achiev\w*|uses?|use[sd]?|requires?|takes?)\b", sent, re.I):
+                sc += 0.05
+            if best is None or sc > best["score"]:
+                best = {"sentence": sent.strip(), "span_id": u.get("id"), "page": u.get("page"),
+                        "section": u.get("section"), "score": round(sc, 3),
+                        "cov": round(cov, 3), "bigram": round(bigram, 3),
+                        "numeric": bool(salient_numbers(sent))}
+    return best
+
+
 def score_claim(s, section=""):
     sc = 0.6 * min(3, len(salient_numbers(s)))
     sc += 0.5 if re.search(r"\b(than|compared|versus|while|whereas|because|due to)\b"
@@ -665,6 +730,22 @@ def best_overlap(claim, text):
         if best >= 1.0:
             break
     return round(best, 3)
+
+
+QUESTION = re.compile(r"^\s*(?:what|which|how|when|where|who|why|whether|does|do|did|is|are|"
+                          r"was|were|can|could|should|will|would|has|have|had)\b", re.I)
+
+
+def is_question(text):
+    """问题式输入：问号结尾，或以疑问词开头（中文以"什么/如何/是否/哪"等开头）。"""
+    t = str(text or "").strip()
+    if not t:
+        return False
+    if t.endswith("?") or t.endswith("？"):
+        return True
+    if QUESTION.match(t):
+        return True
+    return bool(re.match(r"^(什么|如何|怎么|是否|哪|谁|何时|为什么|请问)", t))
 
 
 def judge(claim, ranked, taus=None, mode="assign", parts=None):

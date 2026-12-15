@@ -484,6 +484,13 @@
     "outputs": {
       "type": "object",
       "description": "按 output_contract 逐字段对应的产物：能给的值直接给（断言、证据、文件名），给不了的键写进 _not_produced。"
+    },
+    "answers": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      },
+      "description": "回答视图：每条断言/问题给出 answer、status、confidence、页码与 span_id。"
     }
   }
 }

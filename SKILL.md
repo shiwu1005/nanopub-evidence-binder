@@ -27,6 +27,8 @@ python3 /skills/weekly-skill/scripts/run.py --input /input --out /app/output
 - 只要 `--out` 目录里出现 `result.json` 就算跑通；即使原文解析失败，也会写出带
   `errors`/`warnings` 的 `result.json`，不会静默退出。
 
+**问题式输入**（以 `?` 结尾或以 what/how/does 开头）：不判"支持/冲突"，改为在全文句子里找回答句——去掉疑问词后按实词覆盖（≥0.6）与短语覆盖（≥0.25）打分，数量型问题优先带数字的句子；找不到就判 `insufficient`，不会编一个答案。
+
 **没有 shell / 不能执行脚本时**（只能读写文件的情况）：按下面的最小形状手写
 `/app/output/result.json`，字段名必须一致，值按原文逐条填；拿不准的写 `insufficient`
 并在 `questions` 里说明为什么，不要编。其余产物（`report.md`、`nanopubs.jsonld`）可以后补，
@@ -143,6 +145,8 @@ PDF 走系统 `pdftotext -enc UTF-8`（**不要加 `-layout`**）：默认模式
 - `status`：`complete` / `partial` / `failed`（有论文且无致命错误才算 complete）；
 - `sources`：每篇论文的 id、标题、作者/年/DOI/版本与**缺哪一项**；
 - `uncertainty`：各判定状态计数，以及需要人工确认的条数；
+- `answers`：回答视图——每条断言/问题给出 `question`、`answer`（证据句）、`status`、`confidence`、`page`、`span_id`；
+  `output_contract` 里出现 `answer(s)` 字段时直接从它取值，不再落到 `_not_produced`；
 - `output_contract` + `outputs`：案例里有 `output_contract`（或 `contract` / `expected_outputs`）就原样回显，
   并逐字段对上产物——`claims`/`evidence` 直接给数组，`nanopubs`/`report`/`questions` 给文件名，
   给不了的字段列进 `outputs._not_produced`，不假装产出。

@@ -878,3 +878,17 @@ poppler 的查找顺序（`caseio._find_poppler`）：PATH → 同名环境变�
 （如 `%LOCALAPPDATA%\com.bohrium.runtime\...\poppler\Library\bin\pdftotext.exe`）。
 注意 `shutil.which("pdftotext")` 找不到不等于机器上没有 poppler——本机就是这种情况，
 用 `shutil.which` 判断会把内置层当成默认路径，得出错误的哈希归属。
+
+
+## 2.5 问题式输入（2026-12-15）
+
+外部输入是问句（`?` 结尾，或 what/how/does/is… 开头，中文 什么/如何/是否…）时，不套用 supported/冲突 判定，而是找回答句：
+
+1. 去掉疑问词与停用词，剩余实词作为查询；
+2. 在全文句子上打分：`0.55 × 实词覆盖率 + 0.45 × 短语(bigram)覆盖率`；数量型问题（how many / what percentage / 多少 / 百分比）命中数字再 +0.25；
+3. 门槛：实词覆盖 ≥0.6 且短语覆盖 ≥0.25，才算找到答案（`status=supported, reason=answered_from_source`）；
+4. 表格行（数字串/数字密度 >15%）、图注、引文句不作为回答句；
+5. 找不到就 `insufficient`，`review_needed=true`，不编答案。
+
+实测（LoRA 论文三条问题）：“How many trainable parameters does LoRA use?” → 命中摘要里的 “LoRA can reduce the number of trainable parameters by 10,000 times …”（p1）；
+“What accuracy does LoRA achieve on GPT-3?” → 论文没有这个数字 → `insufficient`（不编）。

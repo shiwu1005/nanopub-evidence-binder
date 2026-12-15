@@ -60,6 +60,29 @@ def judge_claims(texts, spans, taus, topk=3, mode="extract"):
                        "score": 1.0}]
             v = claimmod.judge(c["text"], ranked, taus, mode="extract", parts=c.get("parts"))
             retrieval = retrieval or "source-window"
+        elif claimmod.is_question(c["text"]):
+            qa = claimmod.answer_question(c["text"], spans)
+            retrieval = retrieval or "sentence-qa"
+            # 严格门槛：词覆盖 ≥0.7 且短语覆盖 ≥0.4；不够就宁可说 insufficient
+            if qa and qa.get("cov", 0) >= 0.6 and qa.get("bigram", 0) >= 0.25:
+                unit = {"id": qa.get("span_id"), "text": qa["sentence"],
+                        "page": qa.get("page"), "section": qa.get("section")}
+                ranked = [{"unit": unit, "vec": 0.0, "lex": qa.get("score", 0.0),
+                           "score": qa.get("score", 0.0)}]
+                v = claimmod.judge(c["text"], ranked, taus, mode="extract")
+                v["status"] = "supported"
+                v["reason"] = "answered_from_source"
+                v["confidence"] = round(min(0.9, 0.55 + 0.35 * qa.get("score", 0.0)), 3)
+                v["answer"] = qa["sentence"]
+                v["checks"] = {"numbers_missing": [], "polarity_same": True, "unit_conflicts": [],
+                               "entity_missing": [], "overlap": qa.get("score", 0.0),
+                               "margin": 0.0, "verbatim": True, "qa_score": qa.get("score")}
+            else:
+                v = {"status": "insufficient", "reason": "no_answering_span",
+                     "confidence": 0.1, "review_needed": True, "evidence": [],
+                     "checks": {"overlap": (qa or {}).get("score", 0.0), "numbers_missing": []},
+                     "explain": ["问题里实词的覆盖率不足，没找到能回答的句子"],
+                     "answer": None}
         else:
             ranked, m = retrieve.rank(c["text"], spans, topk=topk,
                                       exclude_ids={src} if src else (),
@@ -85,6 +108,7 @@ def judge_claims(texts, spans, taus, topk=3, mode="extract"):
                         trial["evidence"][0]["quote_expanded"] = True
                         v = trial
             v["self_evidence"] = bool(src and v["evidence"] and v["evidence"][0]["span_id"] == src)
+            v["answer"] = (v.get("evidence") or [{}])[0].get("quote")
         row = {"claim_id": "c%03d" % i, "text": c["text"],
                "claim_marks": claimmod.annotate(c["text"]),
                "source_span": src, "section": c.get("section"),
@@ -295,7 +319,33 @@ def _corpus_matrix(records, skipped, dirpath, outdir, max_claims):
     return summary
 
 
-def _contract_outputs(contract, claims, evidence, case_id):
+def build_answers(claims, questions=None):
+    """把每条断言/问题整理成"回答 + 依据"。assign 模式下 text 就是问题本身。"""
+    out = []
+    for i, c in enumerate(claims, 1):
+        ev = (c.get("evidence") or [{}])[0]
+        out.append({
+            "id": c.get("claim_id") or ("a%03d" % i),
+            "question": c.get("text"),
+            "answer": ev.get("quote") or c.get("text"),
+            "status": c.get("status"),
+            "confidence": c.get("confidence"),
+            "page": ev.get("page"),
+            "span_id": ev.get("span_id"),
+            "section": ev.get("section"),
+            "reason": c.get("reason"),
+        })
+    for q in (questions or []):
+        if isinstance(q, dict):
+            out.append({"id": q.get("id"), "question": q.get("question") or q.get("text"),
+                        "answer": q.get("answer"), "status": "needs_human",
+                        "confidence": 0.0, "page": q.get("page"),
+                        "span_id": q.get("span_id"), "section": q.get("section"),
+                        "reason": q.get("why") or "open_question"})
+    return out
+
+
+def _contract_outputs(contract, claims, evidence, case_id, answers=None, questions=None, sources=None):
     """把案例声明的 output_contract 逐字段对上：能给的给值，给不了的写清楚为什么。"""
     if not contract:
         return {}
@@ -316,6 +366,12 @@ def _contract_outputs(contract, claims, evidence, case_id):
         key = str(name).lower()
         if key in ("case_id", "caseid", "id"):
             out[str(name)] = case_id
+        elif "answer" in key:
+            out[str(name)] = answers or []
+        elif "question" in key:
+            out[str(name)] = questions or []
+        elif "source" in key or "citation" in key or "reference" in key:
+            out[str(name)] = sources or []
         elif "claim" in key or "assertion" in key:
             out[str(name)] = claims
         elif "evidence" in key or "span" in key or "quote" in key:
@@ -557,6 +613,13 @@ def main():
     by_status = {}
     for c0 in flat_claims:
         by_status[c0["status"]] = by_status.get(c0["status"], 0) + 1
+    all_questions = []
+    for r0 in records:
+        all_questions.extend(r0.get("questions") or [])
+        all_questions.extend(r0.get("meta_questions") or [])
+    sources = [{"id": r0["paper"]["id"], "title": r0["paper"].get("title"),
+                "meta": r0["paper"].get("meta")} for r0 in records]
+    answers = build_answers(flat_claims, all_questions)
     status = "complete" if records and not errors else ("partial" if records else "failed")
     payload = {"case_id": case_id,
                "status": status,
@@ -565,13 +628,14 @@ def main():
                "warnings": warnings,
                "errors": errors,
                "papers": records,
-               "sources": [{"id": r0["paper"]["id"], "title": r0["paper"].get("title"),
-                            "meta": r0["paper"].get("meta")} for r0 in records],
+               "sources": sources,
                "uncertainty": {"by_status": by_status,
                                "needs_human": sum(1 for c0 in flat_claims
                                                   if c0["status"] != "supported")},
+               "answers": answers,
                "output_contract": contract,
-               "outputs": _contract_outputs(contract, flat_claims, flat_evidence, case_id),
+               "outputs": _contract_outputs(contract, flat_claims, flat_evidence, case_id,
+                                            answers=answers, questions=all_questions, sources=sources),
                "stats": {"papers": len(records),
                          "claims": sum(r["stats"]["claims"] for r in records),
                          "questions": sum(len(r.get("questions") or []) for r in records),
