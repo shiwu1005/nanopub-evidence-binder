@@ -977,3 +977,18 @@ Reference 截断正常（"cut references from page 18"，附录保留）。结�
 
 结果：ViT 12、CLIP 12、LoRA 8、InstructGPT 20、ReAct 7、QLoRA 4——均与论文一致；
 `authors_partial` 仍保守地标 true（不假装"已确认完整"）。
+
+
+## 2.12 留出集验证（2026-12-15）
+
+两篇未参与调参的新论文跑完整流程：
+
+| 论文 | 标题 | 作者 | 断言 | 判定 |
+|---|---|---|---|---|
+| BERT (1810.04805，作者分两行+同行多人) | 正确 | 4/4 正确（Jacob Devlin, Ming-Wei Chang, Kenton Lee, Kristina Toutanova） | 20 | 20 supported |
+| ResNet (1512.03385，作者被机构行隔开、无 Abstract 标题) | 正确 | 4/4 正确（Kaiming He, Xiangyu Zhang, Shaoqing Ren, Jian Sun） | 20 | 20 supported |
+
+这轮由此修出的作者提取问题：无分隔符多人行拆分（BERT）、机构行后仍有作者（ResNet）、
+长行不再清空已收集名单、前一行单人作者的前瞻、标题次行被当成人名（"Language Understanding"）、
+字距标题残留（"L ANGUAGE M ODELS"）。采样：SAM（2304.02643）下载 15.6MB 只完成 13%，已放弃，未计入。
+空行/机构穿插的作者区（InstructGPT、LoRA）仍按 §2.11 的处理。

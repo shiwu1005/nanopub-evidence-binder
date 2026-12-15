@@ -548,6 +548,10 @@ def main():
         if str(job.get("path") or "").lower().endswith(".pdf") and not job.get("title"):
             raw_title = caseio.pick_title(raw_title, text)
         title_fixed = caseio.normalize_title(raw_title, text)
+        # 标题的次行可能像人名（BERT: "Language Understanding"）；拿到最终标题后从作者里剔除
+        if meta.get("authors") and title_fixed:
+            tl = title_fixed.lower()
+            meta["authors"] = [a for a in meta["authors"] if a.lower() not in tl]
         if title_fixed and title_fixed != (meta.get("title") or ""):
             meta["title_raw"] = meta.get("title")
             meta["title"] = title_fixed

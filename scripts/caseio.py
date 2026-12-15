@@ -365,10 +365,29 @@ def authors_from_head(text, max_authors=20):
                 if name and _name_like(name):
                     found.append(name)
         if len(found) >= 2:
+            toks = re.sub(r"\s+", " ", AUTHOR_AFFIL.sub(" ", line)).strip(" ,;").split()
+            if len(toks) >= 5 and "," not in line and len(toks) % 2 == 0:
+                chunks = [" ".join(toks[k:k + 2]) for k in range(0, len(toks), 2)]
+                if all(_name_like(c) for c in chunks):
+                    found = chunks
             uniq = []
             for f in found:
                 if f not in uniq:
                     uniq.append(f)
+            # 同一作者块可能从上一行的单人作者开始（BERT: "Jacob Devlin" 单独一行）
+            prefix = []
+            for prev in lines[max(0, idx - 3):idx]:
+                sp = re.sub(r"\s+", " ", AUTHOR_AFFIL.sub(" ", prev)).strip(" ,;")
+                if not sp or len(prev) > 60:
+                    continue
+                nm = [_clean_name(m.group(0)) for m in AUTHOR_NAME.finditer(sp)]
+                nm = [x for x in nm if x and _name_like(x)]
+                if not nm and _name_like(sp):
+                    nm = [sp]
+                if len(nm) == 1 and sp.replace(nm[0], "").strip(" ,;") == "" and \
+                        all(len(w) >= 2 for w in nm[0].split()):
+                    prefix.append(nm[0])        # 单字母词是字距标题的残留（"L ANGUAGE M ODELS"），不要
+            uniq = prefix + [u for u in uniq if u not in prefix]
             # 作者常常跨多行：向后看，能出姓名就并进来，遇到机构/摘要就停
             for nxt in lines[idx + 1: idx + 13]:
                 low = nxt.lower()
@@ -399,6 +418,8 @@ def authors_from_head(text, max_authors=20):
         if not line.strip():
             continue
         if len(line) > 48:
+            if len(collected) >= 2:
+                break
             collected = []
             continue
         low = line.lower()
@@ -408,12 +429,16 @@ def authors_from_head(text, max_authors=20):
             continue                      # arXiv 元数据行可能插在作者中间（QLoRA）
         if any(w.lower().strip(".,") in INST_WORDS or w.lower().strip(".,") in AFFIL
                for w in re.split(r"[\s,]+", line)):
-            if len(collected) >= 2:
-                break
-            continue
+            continue                      # 机构行：跳过，后面可能还有作者（CVPR 版式）
         stripped = re.sub(r"\s+", " ", AUTHOR_AFFIL.sub(" ", line)).strip(" ,;")
         found = [_clean_name(m.group(0)) for m in AUTHOR_NAME.finditer(stripped)]
         found = [f for f in found if f and _name_like(f)]
+        # 一整行挤了 ≥3 个名字、且没有分隔符（BERT 版式）：按 2 词一组切开
+        toks = stripped.split()
+        if len(toks) >= 5 and all(("-" in t or t[:1].isupper()) for t in toks) and "," not in stripped:
+            chunks = [" ".join(toks[k:k + 2]) for k in range(0, len(toks) - 1, 2)]
+            if len(toks) % 2 == 0 and len(chunks) >= 2 and all(_name_like(c) for c in chunks):
+                found = chunks
         if not found and _name_like(stripped):
             found = [stripped]                 # 中间名缩写："Carroll L. Wainwright"
         if len(found) == 1 and stripped.replace(found[0], "").strip(" ,;") == "":
@@ -461,6 +486,10 @@ def paper_meta(text, given=None):
             inferred = True
     if not meta["authors"]:
         by_head, partial_head = authors_from_head(text)
+        # 标题的次行也可能长得像人名（BERT: "Language Understanding"），从作者里剔除
+        title_l = (meta.get("title") or "").lower()
+        if title_l and by_head:
+            by_head = [a for a in by_head if a.lower() not in title_l]
         if by_head:
             meta["authors"] = by_head
             meta["authors_partial"] = partial_head
