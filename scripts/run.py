@@ -113,6 +113,9 @@ def judge_claims(texts, spans, taus, topk=3, mode="extract"):
                "claim_marks": claimmod.annotate(c["text"]),
                "source_span": src, "section": c.get("section"),
                "attributed": bool((v.get("checks") or {}).get("attributed_elsewhere")), **v}
+        at = claimmod.atoms(c["text"])
+        if at:
+            row["atoms"] = at
         if c.get("parts"):
             row["parts"] = c["parts"]
         if c.get("atomic_of"):

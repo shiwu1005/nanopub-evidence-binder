@@ -491,6 +491,13 @@
         "type": "object"
       },
       "description": "回答视图：每条断言/问题给出 answer、status、confidence、页码与 span_id。"
+    },
+    "atoms": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      },
+      "description": "复合断言切成逐字子句的原子视图（text/start/end），不改主断言判定。"
     }
   }
 }

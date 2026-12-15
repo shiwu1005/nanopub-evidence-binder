@@ -145,6 +145,7 @@ PDF 走系统 `pdftotext -enc UTF-8`（**不要加 `-layout`**）：默认模式
 - `status`：`complete` / `partial` / `failed`（有论文且无致命错误才算 complete）；
 - `sources`：每篇论文的 id、标题、作者/年/DOI/版本与**缺哪一项**；
 - `uncertainty`：各判定状态计数，以及需要人工确认的条数；
+- `atoms`：复合断言的原子视图——`[{text, start, end}]`，按分号/对偶连词切成逐字子句（带偏移）；
 - `answers`：回答视图——每条断言/问题给出 `question`、`answer`（证据句）、`status`、`confidence`、`page`、`span_id`；
   `output_contract` 里出现 `answer(s)` 字段时直接从它取值，不再落到 `_not_produced`；
 - `output_contract` + `outputs`：案例里有 `output_contract`（或 `contract` / `expected_outputs`）就原样回显，

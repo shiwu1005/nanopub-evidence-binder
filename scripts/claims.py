@@ -748,6 +748,38 @@ def is_question(text):
     return bool(re.match(r"^(什么|如何|怎么|是否|哪|谁|何时|为什么|请问)", t))
 
 
+ATOM_SPLIT = re.compile(r";\s+|,\s+(?=(?:and|but|while|whereas)\b)|\s+(?=(?:and|but|while|whereas)\s+[A-Za-z])")
+
+
+def atoms(text):
+    """把复合断言切成逐字子句，返回 [{text,start,end}]；切不出 2 段以上就返回空表。
+
+    只在"两边都自足"的位置切：`but better on 90M+ subsets.`、`and 90M as well as ...`
+    这类只有谓词或纯列举的片段不切，否则会得到没有主语的碎片。
+    """
+    s = str(text or "")
+    pieces, start, last_ok = [], 0, []
+    pos = 0
+    for m in ATOM_SPLIT.finditer(s):
+        # 括号里的 and/but 不切（"（10% for Pets and Flowers …）"这类）
+        if s[:m.start()].count("(") != s[:m.start()].count(")"):
+            continue
+        left = s[start:m.start()].strip(" ,;")
+        right = s[m.end():].strip(" ,;")
+        if len(left) >= 20 and len(right) >= 20 and _self_contained(left) and _self_contained(right):
+            pieces.append((start, m.start()))
+            start = m.end()
+    pieces.append((start, len(s)))
+    out = []
+    for a, b in pieces:
+        piece = s[a:b].strip(" ,;")
+        if len(piece) < 20:
+            return []
+        i = s.find(piece, a)
+        out.append({"text": piece, "start": i, "end": i + len(piece)})
+    return out if len(out) >= 2 else []
+
+
 def judge(claim, ranked, taus=None, mode="assign", parts=None):
     """ranked 为 None 或空时视为"没有找到证据"。"""
     t = dict(TAUS)
@@ -1043,6 +1075,70 @@ def split_list_claims(sentence, min_prefix=20, max_items=4):
     return out
 
 
+CONJ_SPLIT = re.compile(r"\s+(?:and|but|while|whereas)\s+", re.I)
+VERB_START = re.compile(r"^(?:achiev|reach|obtain|attain|record|yield|outperform|improv|reduc|increas|"
+                        r"use|uses|used|appl|allow|enabl|perform|show|require|predict|generat|"
+                        r"represent|contain|includ|remain|appear|seem|become|offer|provide)\w*\b", re.I)
+
+
+def _subject_of(clause):
+    """取左半句的主语：第一个谓语动词之前的部分，2–10 词。"""
+    m = FINITE.search(clause)
+    if not m:
+        return None
+    subj = clause[:m.start()].strip(" ,;:")
+    if not (2 <= len(subj.split()) <= 10) or not subj:
+        return None
+    if not re.match(r"^(the|a|an|this|these|those|its|their|our|we|it|all|each|both|[A-Z])", subj):
+        return None
+    # 去掉引导短语："In particular, the best model" -> "the best model"
+    for lead in ("In particular, ", "For example, ", "However, ", "Moreover, ", "In contrast, ",
+                 "For instance, ", "Additionally, ", "In addition, ", "Interestingly, ", "Notably, "):
+        if subj.startswith(lead):
+            subj = subj[len(lead):]
+    return subj.strip(" ,;:") or None
+
+
+def atomic_clauses(sentence):
+    """把复合句拆成原子断言候选：[(text, parts_or_None, start, end)]。"""
+    sent = sentence.strip()
+    parts0 = [p.strip(" ,;") for p in CLAUSE_SPLIT.split(sent) if p.strip(" ,;")]
+    if len(parts0) >= 2 and all(_self_contained(p) for p in parts0):
+        out = []
+        pos = 0
+        for piece in parts0:
+            i = sent.find(piece, pos)
+            out.append((piece, None, i if i >= 0 else None, (i + len(piece)) if i >= 0 else None))
+            if i >= 0:
+                pos = i + len(piece)
+        return out
+    if len(sent) < 110:
+        return [(sent, None, 0, len(sent))]
+    for m in CONJ_SPLIT.finditer(sent):
+        if sent[:m.start()].count("(") != sent[:m.start()].count(")"):
+            continue                                  # 括号内的 and 不拆
+        left = sent[:m.start()].strip(" ,;")
+        right = sent[m.end():].strip(" ,;")
+        if len(left) < 35 or len(right) < 30:
+            continue
+        if not _self_contained(left):
+            continue
+        # 列表项（"1k classes and 1.3M images"）不拆
+        if re.search(r"(?:^|\s)\d[\d.,]*\s*(?:[%x×]|classes?|images?|layers?|tokens?)$", left):
+            continue
+        if re.search(r"(?:classes?|images?|layers?|tokens?|parameters?|GPUs?|tasks?|examples?)\s*$", left):
+            continue
+        if _self_contained(right):
+            out = [(left, None, 0, m.start()), (right, None, m.end(), len(sent))]
+            return out
+        if VERB_START.match(right):
+            subj = _subject_of(left)
+            if subj:
+                text = subj + " " + right
+                return [(left, None, 0, m.start()), (text, [subj, right], None, None)]
+    return [(sent, None, 0, len(sent))]
+
+
 def extract_claims(units, max_claims=20, min_score=0.4):
     cands = []
     for u in units:
@@ -1074,17 +1170,17 @@ def extract_claims(units, max_claims=20, min_score=0.4):
                                   "split_by": "list", "parts": [_head.strip(" ,;:"), sent[st_i:en_i].strip(" ,.;")],
                                   "priority": sc + 0.04})
                 continue
-            clauses = split_compound(sent)
-            for k, s in enumerate(clauses):
+            clauses = atomic_clauses(sent)
+            for k, (s, parts_k, st_k, en_k) in enumerate(clauses):
                 sc = score_claim(s, u.get("section", ""))
                 if sc < min_score:
                     continue
-                offset = sent.find(s)
                 cands.append({"text": s, "source_span": u["id"], "section": u.get("section"),
                               "clause_index": k, "clause_count": len(clauses),
                               "atomic_of": sent if len(clauses) > 1 else None,
-                              "clause_start": offset if offset >= 0 else None,
-                              "clause_end": (offset + len(s)) if offset >= 0 else None,
+                              "clause_start": st_k, "clause_end": en_k,
+                              "parts": parts_k,
+                              "split_by": "shared_subject" if parts_k else "clause",
                               "priority": sc + (0.05 if len(clauses) > 1 else 0.0)})
     cands.sort(key=lambda c: -c["priority"])
     seen, out, seen_tok = set(), [], []

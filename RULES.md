@@ -892,3 +892,14 @@ poppler 的查找顺序（`caseio._find_poppler`）：PATH → 同名环境变�
 
 实测（LoRA 论文三条问题）：“How many trainable parameters does LoRA use?” → 命中摘要里的 “LoRA can reduce the number of trainable parameters by 10,000 times …”（p1）；
 “What accuracy does LoRA achieve on GPT-3?” → 论文没有这个数字 → `insufficient`（不编）。
+
+
+## 2.6 复合断言的原子视图（2026-12-15）
+
+一条断言若是复合句（分号、`, and/but/while/whereas`、或裸 `and/but` 连接两个各自自足的句子），
+`result.json` 里会多一个 `atoms` 字段：`[{text, start, end}]`，每段是**逐字子串**、带偏移，
+方便下游把"一句两个事实"再拆开看。切分只在"两边都自足"的位置进行；括号内、只带谓词的片段
+（`but better on 90M+ subsets`）和纯列举（`9M, 30M, and 90M`）都不切。
+主断言的判定不受影响（仍是逐字 supported）。
+
+实测（6 篇 120 条）：13 条带 `atoms`（共 26 段）；其余 107 条本来就是单句或没有可切的安全位置。
