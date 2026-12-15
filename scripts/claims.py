@@ -780,6 +780,52 @@ def atoms(text):
     return out if len(out) >= 2 else []
 
 
+CLAUSE_CUT = re.compile(r",\s+|;\s+|\uFF0C|\uFF1B")
+
+
+def minimal_span(claim, quote, min_chars=30):
+    """在引文里找覆盖全部关键数字的最短连续子句窗口。
+
+    返回 {"text","start","end","numbers_covered"}；找不到就返回 None。
+    text 一定是 quote 的连续子串，可直接回查。
+    """
+    q = str(quote or "")
+    claim = str(claim or "")
+    if len(q) < 60:
+        return None
+    bounds, pos = [], 0
+    for m in CLAUSE_CUT.finditer(q):
+        bounds.append((pos, m.start()))
+        pos = m.end()
+    bounds.append((pos, len(q)))
+    nums = salient_numbers(claim)
+    key = {w for w in _words(claim) if len(w) > 2 and w not in STOPC}
+    best = None
+    for i in range(len(bounds)):
+        for j in range(i, len(bounds)):
+            a, b = bounds[i][0], bounds[j][1]
+            text = q[a:b].strip(" ,;")
+            if len(text) < min_chars:
+                continue
+            if nums and not nums <= salient_numbers(text):
+                continue
+            # 关键词覆盖：窗口里有多少断言实词
+            cov = len(key & {w for w in _words(text) if w not in STOPC}) / float(max(1, len(key)))
+            # 窗口必须同时覆盖断言的实词（≥0.65），否则会出现"只含数字、丢了主语"的最小片段
+            if cov < 0.65:
+                continue
+            better = best is None or len(text) < len(best["text"]) or \
+                (len(text) == len(best["text"]) and cov > best["cov"])
+            if better:
+                i0 = q.find(text, a)
+                best = {"text": text, "start": i0, "end": i0 + len(text),
+                        "numbers_covered": bool(nums) or None, "cov": round(cov, 3)}
+    if best is None or len(best["text"]) >= len(q) - 5:
+        return None
+    best.pop("cov", None)
+    return best
+
+
 def judge(claim, ranked, taus=None, mode="assign", parts=None):
     """ranked 为 None 或空时视为"没有找到证据"。"""
     t = dict(TAUS)
@@ -801,8 +847,10 @@ def judge(claim, ranked, taus=None, mode="assign", parts=None):
     missing = sorted(n for n in salient_numbers(claim)
                      if n not in eq_nums and (n not in salient_numbers(quote) or n in far))
     pol_same = negated(claim) == negated(quote)
+    mspan = minimal_span(claim, q)
     evidence = [{"span_id": unit["id"], "quote": q, "marked": markup(q, q_marks),
                  "marks": q_marks, "page": unit.get("page"),
+                 "minimal_span": mspan, "minimal_of": q if mspan else None,
                  "section": unit.get("section"), "span_text": ev_text[:420],
                  "table_window": bool(unit.get("table_window")) or looks_tabular(ev_text),
                  "score": top["score"], "vec": top["vec"], "lex": top["lex"]}]
@@ -824,6 +872,7 @@ def judge(claim, ranked, taus=None, mode="assign", parts=None):
         ck = {"numbers_missing": missing, "polarity_same": True,
               "unit_conflicts": [], "entity_missing": [], "overlap": top["lex"],
               "margin": 0.0, "verbatim": verbatim, "verbatim_parts": parts_ok,
+              "minimal_span": bool(mspan),
               "attributed_elsewhere": attributed_elsewhere(claim)}
         return dict(status=status, reason=reason, confidence=conf, evidence=evidence,
                     checks=ck, explain=_explain(status, reason, ck))

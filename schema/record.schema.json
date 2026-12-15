@@ -498,6 +498,13 @@
         "type": "object"
       },
       "description": "复合断言切成逐字子句的原子视图（text/start/end），不改主断言判定。"
+    },
+    "evidence": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      },
+      "description": "证据：span_id/page/section/quote，以及 minimal_span（覆盖全部关键数字的最短逐字窗口）。"
     }
   }
 }
