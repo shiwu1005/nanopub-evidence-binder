@@ -7,7 +7,7 @@
 | 评分点 | 证据 | 怎么核对 |
 |---|---|---|
 | 任务完成度 15 | [EXAMPLES.md](./EXAMPLES.md) 三例（真实 PDF / 纯文本 / 证据不足） | 按文档里的命令重跑，比对 `result.json` |
-| 结果正确性 15 | 72 条人工标注：TP 33 / FP 0 / FN 1 / TN 38，P=1.000 R=0.971 Acc=0.986 | `python tests/evaluate.py` |
+| 结果正确性 15 | 72 条人工标注：TP 33 / FP 0 / FN 1 / TN 38，P=1.000 R=0.971 Acc=0.986；另做 20 条独立上下文模型盲评：与系统判定 20/20 一致、与 gold 19/20（唯一分歧 A12 见 RULES §2.22） | `python tests/evaluate.py`；盲评非人工，原始件在工作区 |
 | 结果完整性 5 | 每条断言带 `claim_id`/`status`/`confidence`/`confidence_basis`/`evidence[]`（含 `minimal_span`）/`atoms`/`subject`-`relation`-`object`/`checks`/`explain`；顶层有 `answers`/`sources`/`uncertainty`；字段契约见 `schema/record.schema.json` | `python tests/platform_contract.py` |
 | 结果可核验性 5 | 证据带 `page` + `span_id` + `quote` + 最短充分片段 `minimal_span`（逐字子串）；`provenance.anchor` 同步记录页与块号；导出四段式 | [EXAMPLES.md](./EXAMPLES.md) 例 1 |
 
