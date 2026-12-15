@@ -1324,6 +1324,9 @@ n=72、precision 1.00、recall 0.97、accuracy 0.986。
 - **覆盖复核**：除过度概括外，还要检查相关平行口径、主表所有行、模型规模/数据子集消融、
   表注/脚注、部署限制和方法限制；reviewer 要指出“别人已答出的相关细节”是否被漏掉。
   该检查目前是 Agent 流程，`content_audit` 尚不能自动发现沉默遗漏。
+- **覆盖矩阵**：overlay 的 `coverage` 把应覆盖项、covered 状态、优先级和原文 quote 列出来；
+  脚本校验 quote 和每题至少一行，输出 `coverage_matrix`/`coverage_gaps`，高优先级 gap 使
+  `status=partial`。这是结构化复核入口，仍不能替代 reviewer 发现“连行都没列”的遗漏。
 
 
 ---

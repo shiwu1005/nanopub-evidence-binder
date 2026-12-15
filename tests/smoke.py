@@ -263,6 +263,18 @@ def main():
             "The method matches or exceeds the baseline on all three datasets.",
             "However, on WikiSQL the method is lower than the baseline."):
         failures.append("reverse exception retrieval missed a contrast sentence")
+    cov, cov_gaps = runner._normalize_coverage(
+        [{"question": "Q1", "item": "main result", "covered": True, "priority": "high",
+          "evidence": [{"quote": "80.5% on GLUE"}]}],
+        "The model gets 80.5% on GLUE.", [{"id": "Q1"}])
+    if len(cov) != 1 or cov_gaps:
+        failures.append("valid coverage row was rejected")
+    cov2, cov_gaps2 = runner._normalize_coverage(
+        [{"question": "Q1", "item": "main result", "covered": True, "priority": "high",
+          "evidence": [{"quote": "not in source"}]}],
+        "The model gets 80.5% on GLUE.", [{"id": "Q1"}])
+    if len(cov2) != 1 or not cov_gaps2:
+        failures.append("invalid coverage evidence was accepted")
 
     # 导出结构
     npub = runner.to_nanopubs(asg)

@@ -130,6 +130,59 @@ def _normalize_agent_claims(claims, source_text, reserved_ids=()):
     return out
 
 
+def _normalize_coverage(rows, source_text, questions):
+    """校验 Agent 的覆盖矩阵；covered 行必须有可回查原文的 quote。"""
+    src = _norm_quote_text(source_text)
+    out, gaps = [], []
+    if not isinstance(rows, list):
+        return out, gaps
+    seen_questions = set()
+    for i, row in enumerate(rows, 1):
+        if not isinstance(row, dict):
+            continue
+        item = str(row.get("item") or row.get("text") or "").strip()
+        if not item:
+            continue
+        q = str(row.get("question") or row.get("qid") or row.get("id") or "").strip()
+        seen_questions.add(q)
+        covered = row.get("covered")
+        if covered is None:
+            covered = str(row.get("status") or "").lower() in ("covered", "supported", "yes", "true")
+        covered = bool(covered)
+        priority = str(row.get("priority") or "medium").lower()
+        evs = []
+        for e in row.get("evidence") or []:
+            if not isinstance(e, dict):
+                continue
+            quote = str(e.get("quote") or "").strip()
+            nq = _norm_quote_text(quote)
+            if not nq or nq not in src:
+                continue
+            ev = {"quote": quote}
+            for k in ("page", "section", "span_id"):
+                if e.get(k) is not None:
+                    ev[k] = e.get(k)
+            evs.append(ev)
+        valid = covered and bool(evs)
+        rec = {"question": q, "item": item, "priority": priority,
+               "covered": covered, "valid": valid, "evidence": evs,
+               "reason": str(row.get("reason") or "")}
+        if not valid:
+            rec["gap"] = True
+            gaps.append(rec)
+        out.append(rec)
+    if out:
+        for q in questions or []:
+            qid = str(q.get("id") or q.get("qid") or "").strip()
+            if qid and qid not in seen_questions:
+                rec = {"question": qid, "item": "(no coverage rows)", "priority": "high",
+                       "covered": False, "valid": False, "evidence": [],
+                       "reason": "question has no coverage row", "gap": True}
+                gaps.append(rec)
+                out.append(rec)
+    return out, gaps
+
+
 def _tag_questions(rec, paper_no):
     """问题编号带上论文序号：多篇论文时 q01 会重名，看起来像编号冲突。"""
     for q in (rec.get("questions") or []) + (rec.get("meta_questions") or []):
@@ -2371,9 +2424,42 @@ def main():
     if content_audit:
         payload["content_audit"] = content_audit
 
+    # 可选覆盖矩阵：Agent 自行列“该覆盖什么”，脚本校验 covered 项的 quote 和
+    # 每个问题是否至少有一行；高优先级 gap 不能算 complete。
+    coverage_rows = None
+    if isinstance(overlay, dict):
+        for root in (overlay, overlay.get("payload"), overlay.get("outputs")):
+            if not isinstance(root, dict):
+                continue
+            for key in ("coverage", "coverage_matrix"):
+                if isinstance(root.get(key), list):
+                    coverage_rows = root[key]
+                    break
+            if coverage_rows is not None:
+                break
+    coverage_guidance = []
+    if coverage_rows is not None:
+        coverage_matrix, coverage_gaps = _normalize_coverage(
+            coverage_rows, "\n".join(source_texts), case_questions or [])
+        if coverage_matrix:
+            payload["coverage_matrix"] = coverage_matrix
+        if coverage_gaps:
+            payload["coverage_gaps"] = coverage_gaps
+        coverage_high = [g for g in coverage_gaps if g.get("priority") == "high"]
+        if coverage_high:
+            if payload.get("status") == "complete":
+                payload["status"] = "partial"
+                payload["status_reason"] = "覆盖矩阵存在未覆盖/无原文证据的高优先级项；见 coverage_gaps"
+            payload["review_needed"] = True
+            for g in coverage_high:
+                coverage_guidance.append({
+                    "field": "coverage.%s" % (g.get("question") or "?"),
+                    "reason": g.get("item"),
+                })
+
     # 需要 Agent 补写的字段/未回答问题：明确给出 overlay 路径和示例，方便执行 Agent
     # 二遍补写后重跑，而不是让结果里出现看起来正常的空值或假翻译。
-    guidance_items = list(needs_agent) + content_guidance
+    guidance_items = list(needs_agent) + content_guidance + coverage_guidance
     for a0 in unresolved_q:
         guidance_items.append({"field": "answers.%s" % (a0.get("qid") or a0.get("id") or "?"),
                                "name": a0.get("question"),

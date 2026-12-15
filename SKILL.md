@@ -94,6 +94,20 @@ reviewer 的 issue 写到 `/app/work/content_review.json`；执行 Agent 修正�
 `content_audit` 还会带 `warning` 级别的反向检索候选（原文转折/更低语义句）和表格行扫描
 候选（答案涉及页存在更低数值行）；这两个是复核入口，不自动改 claim 状态。
 
+覆盖矩阵可在 overlay 里写成 `coverage`/`coverage_matrix`，每行是一个应覆盖项：
+
+```json
+{"coverage": [
+  {"question": "Q1", "item": "Table 1 Average 82.1 vs official 80.5",
+   "covered": true, "priority": "high",
+   "evidence": [{"quote": "Table 1 ... Average ...", "page": 6}]}
+]}
+```
+
+脚本会校验 `covered=true` 行的 quote、检查每个问题是否至少有一行，并输出
+`coverage_matrix` / `coverage_gaps`；`priority=high` 的 gap 会把 `status` 降为 `partial`。
+`covered=false` 必须给出 `reason`，不能把缺失项悄悄删掉。
+
 **答案覆盖复核（防“答对但漏关键细节”）**：内容红队只抓过度概括还不够。回答每个问题前，
 执行 Agent 应核对并补充与问题相关的关键细节，除非明确与问题无关：
 - 同一指标是否有不同口径：摘要/正文/不同表格，例如官方 GLUE 80.5 与 Table 1 Average 82.1
@@ -330,6 +344,7 @@ PDF 输入时，`result.json` 里每篇论文带 `outline`：先按纯文本挑�
 | `scope_reports[]` | array | 每篇论文的 `applied/filtered/kept_spans/allowed_pages/allowed_sections/warning` |
 | `translation_review[]` | array | 译文复核：`field/passed/checks/issues/model_review`；缺复核时 `passed=false` |
 | `content_audit[]` | array | 内容红队提示：全称结论附近出现更低比较数值等风险；需复核，不自动改 claim 状态 |
+| `coverage_matrix[]` / `coverage_gaps[]` | array | 覆盖复核矩阵及未覆盖项；`covered=true` 必须有原文 quote，高优先级 gap 使 status=partial |
 | `content_review` | object | overlay 里的复核结果；`reviewed[]` 按 field/type 接受或解释审计 issue |
 | `tool_choice` | object | 工具策略：`ask_first`；`translation`=`executing-agent`；`embedding`=`local-tfidf/local/web`；含 `embedding_options` |
 | `language` | object | source/target language 等案例字段（原样记录） |

@@ -86,6 +86,8 @@ io:
     coverage_review:
       mode: "executing-agent internal review"
       description: "After fact-checking, look for relevant details the answer omitted: parallel metrics/table-versions, all rows of the main comparison table, model-scale or dataset ablations, captions/footnotes, deployment and method limitations. This catches silent omissions that content_audit cannot."
+      output: "/app/work/agent_fields.json coverage"
+      validation: "Quote-checked coverage_matrix; every question needs at least one row; high-priority gaps make status partial."
     stage_1: "Fallback only when fields cannot be predicted: write result.json and agent_guidance; no model/network call is made automatically."
     stage_2: "Write the model fields plus translation_review to agent_fields.json, then rerun with --agent-fields."
     translation_review:
