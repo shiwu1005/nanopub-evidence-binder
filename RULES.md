@@ -961,3 +961,19 @@ Reference 截断正常（"cut references from page 18"，附录保留）。结�
 `QLoRA: Efficient Finetuning of Quantized LLMs`），120 条断言与判定无回归。
 
 跨行标题：`_join_title_continuation` 只在下一行以小写开头、合并后质量不降时拼接，已修 `Training language models to follow instructions with human feedback`。
+
+
+## 2.11 作者名单补全（2026-12-15）
+
+六篇基准的作者名单此前都是 `authors_partial=true` 的不完整名单（LoRA 3/8、InstructGPT 13/20、QLoRA 3/4），
+原因分别是：前瞻只看两行、中间名缩写（`Carroll L. Wainwright`）匹配不到、arXiv 元数据行打断逐行收集（QLoRA）、
+作者区超过前 40 行（InstructGPT）。
+
+改动：
+- `AUTHOR_NAME` 支持连字符姓氏（`Allen-Zhu`）；
+- 首行多作者分支向前看 12 行，遇机构行停，遇摘要/邮箱停；
+- 逐行分支跳过空行与 arXiv/doi 行，遇机构行在已收集 ≥2 人后停；
+- 首 80 行内找作者；中间名缩写用 `_name_like` 兜底；机构词不当作姓名（避免 `Computer Science` 混入）。
+
+结果：ViT 12、CLIP 12、LoRA 8、InstructGPT 20、ReAct 7、QLoRA 4——均与论文一致；
+`authors_partial` 仍保守地标 true（不假装"已确认完整"）。

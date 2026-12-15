@@ -323,7 +323,7 @@ def _authors_by_email(lines):
 
 
 AUTHOR_AFFIL = re.compile(r"[*\u2217\u2020\u2021\u00a7\u00b6\u266f#\d]+")
-AUTHOR_NAME = re.compile(r"\b[A-Z][a-z]+(?:\s[A-Z][a-z]+){1,2}\b")
+AUTHOR_NAME = re.compile(r"\b[A-Z][a-z]+(?:[-\s][A-Z][a-z]+){1,3}\b")
 NOT_A_NAME = {"University", "Institute", "Department", "Abstract", "Google", "Open", "AI",
               "Microsoft", "Research", "Laboratory", "College", "School", "arXiv", "Preprint",
               "Equal", "Contribution", "Corresponding", "Author", "Work", "Done", "Published",
@@ -350,9 +350,9 @@ def _clean_name(s):
 
 def authors_from_head(text, max_authors=20):
     """从首页文本里抽作者；单行多作者与逐行姓名两种版式都覆盖。"""
-    lines = [re.sub(r"\s+", " ", l).strip() for l in (text or "").splitlines()[:40]]
+    lines = [re.sub(r"\s+", " ", l).strip() for l in (text or "").splitlines()[:80]]
     lines = [l for l in lines if l]
-    for line in lines[:12]:
+    for idx, line in enumerate(lines[:12]):
         if len(line) < 12:
             continue
         # 用分隔符替换脚注/数字，避免 "Alec Radford * 1 Jong Wook Kim" 被连成一个名字
@@ -362,39 +362,60 @@ def authors_from_head(text, max_authors=20):
             frag = re.sub(r"\s+", " ", frag).strip(" ,;")
             for m in AUTHOR_NAME.finditer(frag):
                 name = _clean_name(m.group(0))
-                if name:
+                if name and _name_like(name):
                     found.append(name)
         if len(found) >= 2:
             uniq = []
             for f in found:
                 if f not in uniq:
                     uniq.append(f)
-            # 作者常常跨行续写：往后看两行，能出姓名就并进来，并标记 authors_partial
-            partial = False
-            for nxt in lines[lines.index(line) + 1: lines.index(line) + 3]:
+            # 作者常常跨多行：向后看，能出姓名就并进来，遇到机构/摘要就停
+            for nxt in lines[idx + 1: idx + 13]:
+                low = nxt.lower()
+                if "abstract" in low or "@" in nxt:
+                    break
+                if re.search(r"(?i)\barxiv:|\bdoi:|\bpreprint\b", nxt) or re.match(r"^\d+\s", nxt):
+                    continue
                 marked_n = AUTHOR_AFFIL.sub("|", nxt)
                 more = []
+                affil = any(w.lower().strip(".,") in INST_WORDS or w.lower().strip(".,") in AFFIL
+                            for w in re.split(r"[\s,]+", nxt))
+                if affil:
+                    break
                 for frag in marked_n.split("|"):
                     frag = re.sub(r"\s+", " ", frag).strip(" ,;")
                     for m in AUTHOR_NAME.finditer(frag):
                         name = _clean_name(m.group(0))
-                        if name:
+                        if name and _name_like(name):
                             more.append(name)
                 fresh = [n for n in more if n not in uniq]
                 if fresh:
                     uniq.extend(fresh)
-                    partial = True
-                elif uniq:
+                elif affil:
                     break
             return uniq[:max_authors], True
     collected = []
-    for line in lines[:20]:
+    for line in lines[:80]:
+        if not line.strip():
+            continue
         if len(line) > 48:
             collected = []
             continue
+        low = line.lower()
+        if "abstract" in low or "@" in line:
+            break
+        if re.search(r"(?i)\barxiv:|\bdoi:|\bpreprint\b", line) or re.match(r"^\d+\s", line):
+            continue                      # arXiv 元数据行可能插在作者中间（QLoRA）
+        if any(w.lower().strip(".,") in INST_WORDS or w.lower().strip(".,") in AFFIL
+               for w in re.split(r"[\s,]+", line)):
+            if len(collected) >= 2:
+                break
+            continue
         stripped = re.sub(r"\s+", " ", AUTHOR_AFFIL.sub(" ", line)).strip(" ,;")
         found = [_clean_name(m.group(0)) for m in AUTHOR_NAME.finditer(stripped)]
-        found = [f for f in found if f]
+        found = [f for f in found if f and _name_like(f)]
+        if not found and _name_like(stripped):
+            found = [stripped]                 # 中间名缩写："Carroll L. Wainwright"
         if len(found) == 1 and stripped.replace(found[0], "").strip(" ,;") == "":
             collected.append(found[0])
         elif len(collected) >= 2:
