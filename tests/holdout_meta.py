@@ -73,6 +73,11 @@ def main():
         got = caseio.filter_title_authors(got, titles[name])
         if got != expected:
             fails.append("%s authors: %s != %s" % (name, got, expected))
+    for name, text, expected_year in (("BERT", BERT_TEXT, "2019"),
+                                      ("BatchNorm", BATCHNORM_TEXT, "2015")):
+        got = caseio.paper_meta(text, {"id": "paper"}).get("year")
+        if got != expected_year:
+            fails.append("%s year: %s != %s" % (name, got, expected_year))
 
     # 字体层给出的完整标题应原样通过
     bert_title = caseio.normalize_title(

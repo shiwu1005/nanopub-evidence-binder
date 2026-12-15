@@ -8,7 +8,7 @@
 |---|---|---|
 | 任务完成度 15 | [EXAMPLES.md](./EXAMPLES.md) 三例（真实 PDF / 纯文本 / 证据不足） | 按文档里的命令重跑，比对 `result.json` |
 | 结果正确性 15 | 72 条人工标注：TP 33 / FP 0 / FN 1 / TN 38，P=1.000 R=0.971 Acc=0.986；另做 20 条独立上下文模型盲评：与系统判定 20/20 一致、与 gold 19/20（唯一分歧 A12 见 RULES §2.22） | `python tests/evaluate.py`；盲评非人工，原始件见 `BLIND-REVIEW.json` |
-| 结果完整性 5 | 每条断言带 `claim_id`/`status`/`confidence`/`confidence_basis`/`evidence[]`（含 `minimal_span`）/`atoms`/`subject`-`relation`-`object`/`checks`/`explain`；顶层有 `answers`/`sources`/`uncertainty`；字段契约见 `schema/record.schema.json` | `python tests/platform_contract.py` |
+| 结果完整性 5 | 每条断言带 `claim_id`/`status`/`confidence`/`confidence_basis`/`evidence[]`（含 `minimal_span`）/`atoms`/`subject`-`relation`-`object`/`checks`/`explain`；顶层有 `answers`/`qa_answers`/`sources`/`uncertainty`/`status_reason`/`change_records`/`contract_completeness`；`output_contract`（含嵌套 JSON Schema）字段同时写顶层和 `outputs`，缺项进 `agent_guidance`；字段契约见 `schema/record.schema.json` | `python tests/platform_contract.py` |
 | 结果可核验性 5 | 证据带 `page` + `span_id` + `quote` + 最短充分片段 `minimal_span`（逐字子串）；`provenance.anchor` 同步记录页与块号；导出四段式 | [EXAMPLES.md](./EXAMPLES.md) 例 1 |
 
 `tests/evaluate.py` 的合计行原文：`TOTAL n=72  tp=33 fp=0 fn=1 tn=38  precision=1.00 recall=0.97 acc=0.986`；置信区间：`95% Wilson: precision [0.90, 1.00]  recall [0.85, 0.99]`。
@@ -66,8 +66,12 @@ bench 级结构对照（`python scripts/baseline.py --bench <目录>`，详见 `
 | 断言与证据冲突 | 报 `contradicted` 并给出冲突的数字/单位 | `tests/mutation.py`、`tests/smoke.py`（units_checks） |
 | 重复运行 | 同一输入两次运行结果逐字节一致（时间戳除外） | `tests/repeatability.py` |
 | 长文与多论文 | 单篇 6 万字、多论文一次输入都能出独立结果 | `tests/case_multi.py` |
+| 未知输出契约 / 翻译 / 嵌套字段 | 契约字段逐项填，未知项写 `_not_produced`；翻译由执行模型生成并写 `translation_review`，脚本复核目标语言/占位符；`--agent-fields` overlay 后重跑并保留 `case_id`；没有假翻译 | `tests/platform_contract.py`（official_shape / overlay / translation_review_required） |
+| 非 PDF 材料 / task.md 问题 | pptx/xlsx/html 用标准库读；task.md 问题/契约进入清单但不被当论文 | `tests/platform_contract.py`（material_formats / task_md_questions_only） |
+| 问答候选排序 | 英文词 + 中文 2-gram 的本地 TF-IDF 余弦参与非数量型问题重排；数量型保留数字覆盖排序；`checks.qa_vector_mode=local-tfidf` | `tests/smoke.py`、`tests/cjk.py` |
+| 证据范围 | `evidence_scope` 页码/章节实际过滤 span；`scope_reports` 记录 applied/kept/warning；`whole paper` 不过滤 | `tests/smoke.py` 的范围过滤检查、`tests/platform_contract.py` |
 
-真论文跑测（`BENCH.md`）：6 篇 bench（120 条断言、120 条带页锚点、全部 `status=complete`、单篇 2.5–5.7 秒）＋ 3 篇留出集（BERT/ResNet/BatchNorm 各 20 条，标题与作者正确）；跨单栏/双栏、跨学科，同一套规则跑下来没有特例分支。
+真论文跑测（`BENCH.md`）：6 篇 bench（120 条断言、120 条带页锚点、全部 `status=complete`、单篇 1.6–3.0 秒）＋ 3 篇留出集（BERT/ResNet/BatchNorm 各 20 条，标题与作者正确）；跨单栏/双栏、跨学科，同一套规则跑下来没有特例分支。
 
 自检合计：`python tests/run_all.py` → **17/17 通过**；本文件所有数字都由上述脚本当场产出。
 
@@ -77,11 +81,12 @@ bench 级结构对照（`python scripts/baseline.py --bench <目录>`，详见 `
 |---|---|
 | 用法与接口 | `SKILL.md`（何时用、怎么调、输入输出、失败处理，含完整「字段字典」表） |
 | 抽取与判定规则 | `RULES.md`（阈值、七项检查、受控词表、失效模式） |
-| 覆盖状态 | `COVERAGE.md`（74 种论文形态 × 覆盖/部分/未覆盖） |
+| 覆盖状态 | `RULES.md` 附录（74 种论文形态 × 覆盖/部分/未覆盖；原 `COVERAGE.md` 已并入） |
 | 字段契约 | `schema/record.schema.json` |
 | 受控词表 | `scripts/lexicon.json` |
 | 标注数据 | `tests/gold.json`（7 组 72 条，可直接复用做评测） |
 | 离线材料 | `tests/fixtures/`（5 篇公开论文摘录） |
 | 示例输出 | `EXAMPLES.md`（三例 + 20 条断言样例集，每行带页码/最短片段/主体-关系-类型） |
 
-GitHub：<https://github.com/shiwu1005/nanopub-evidence-binder>（MIT，未登录即可读）。公开仓库当前标签为 `v2.5`；提交包对应的本轮提交在提交前推送，届时以 `main` 最新提交为准。
+GitHub：<https://github.com/shiwu1005/nanopub-evidence-binder>（MIT，未登录即可读）。公开仓库当前标签为 `v2.5`，
+`main` 当前为 `b59828f`；本轮契约/输入健壮性改动在本地工作区，尚未推送，当前提交包取自工作区。

@@ -364,6 +364,15 @@
                         "type": "string"
                       },
                       "description": "疑似过宽的绝对化词（需人工复核；不改状态）。"
+                    },
+                    "qa_vector": {
+                      "type": "number"
+                    },
+                    "qa_vector_mode": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     }
                   }
                 },
@@ -494,19 +503,31 @@
     "errors": {
       "type": "array",
       "items": {
-        "type": "object"
+        "type": [
+          "object",
+          "string"
+        ]
       },
       "description": "致命问题：读不出的材料、解析失败，逐条带原因。"
     },
     "sources": {
-      "type": "array",
+      "type": [
+        "array",
+        "object"
+      ],
       "items": {
-        "type": "object"
+        "type": [
+          "object",
+          "string"
+        ]
       },
       "description": "来源元数据：每篇论文的 id / title / meta（作者、年、DOI、版本、缺失项）。"
     },
     "uncertainty": {
-      "type": "object",
+      "type": [
+        "object",
+        "array"
+      ],
       "description": "不确定性的机器可读汇总：各判定状态计数、需人工确认的条数。",
       "properties": {
         "conflicts": {
@@ -534,9 +555,16 @@
       "description": "按 output_contract 逐字段对应的产物：能给的值直接给（断言、证据、文件名），给不了的键写进 _not_produced。"
     },
     "answers": {
-      "type": "array",
+      "type": [
+        "array",
+        "object",
+        "string"
+      ],
       "items": {
-        "type": "object"
+        "type": [
+          "object",
+          "string"
+        ]
       },
       "description": "回答视图：每条断言/问题给出 answer、status、confidence、页码与 span_id。"
     },
@@ -548,11 +576,81 @@
       "description": "复合断言切成逐字子句的原子视图（text/start/end），不改主断言判定。"
     },
     "evidence": {
+      "type": [
+        "array",
+        "object",
+        "string"
+      ],
+      "items": {
+        "type": [
+          "object",
+          "string"
+        ]
+      },
+      "description": "证据：span_id/page/section/quote，以及 minimal_span（覆盖全部关键数字的最短逐字窗口）。"
+    },
+    "status_reason": {
+      "type": "string",
+      "description": "status 的人读原因；契约里的 status_reason 也映射到这里。"
+    },
+    "questions": {
+      "type": [
+        "array",
+        "object",
+        "string"
+      ],
+      "items": {
+        "type": [
+          "object",
+          "string"
+        ]
+      },
+      "description": "case.json / task.md 给出的问题或任务（保留原 id）；无则空数组。"
+    },
+    "task": {
+      "type": [
+        "object",
+        "string"
+      ],
+      "description": "task.md 的路径、字节数、问题清单和契约来源（不把 task.md 当论文）。"
+    },
+    "qa_answers": {
       "type": "array",
       "items": {
         "type": "object"
       },
-      "description": "证据：span_id/page/section/quote，以及 minimal_span（覆盖全部关键数字的最短逐字窗口）。"
+      "description": "只含问题式回答的视图；answers 仍含断言回答。"
+    },
+    "translation_review": {
+      "type": [
+        "array",
+        "object",
+        "string"
+      ],
+      "description": "翻译后复核记录：结构检查与 translation_review 结果。"
+    },
+    "scope_reports": {
+      "type": "array",
+      "description": "每篇论文的 evidence_scope 过滤报告（applied/filtered/kept_spans/warning）。"
+    },
+    "tool_choice": {
+      "type": "object",
+      "description": "工具选择策略：先询问用户，再选择 local/web/tfidf 或执行模型。"
+    },
+    "change_records": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      },
+      "description": "处理记录：抽取、契约填充、Agent overlay 合并；不含模型调用。"
+    },
+    "contract_completeness": {
+      "type": "object",
+      "description": "输出契约逐字段的产出/缺失/需 Agent 补写清单。"
+    },
+    "agent_guidance": {
+      "type": "object",
+      "description": "需要执行 Agent 补写的字段与 overlay 用法；没有缺口时不出现。"
     }
   }
 }

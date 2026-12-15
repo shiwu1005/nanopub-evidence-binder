@@ -27,7 +27,106 @@ python3 /skills/weekly-skill/scripts/run.py --input /input --out /app/output
 - 只要 `--out` 目录里出现 `result.json` 就算跑通；即使原文解析失败，也会写出带
   `errors`/`warnings` 的 `result.json`，不会静默退出。
 
-**问题式输入**（以 `?` 结尾或以 what/how/does 开头）：不判"支持/冲突"，改为在全文句子里找回答句——去掉疑问词后按实词覆盖（≥0.6）与短语覆盖（≥0.25）打分，数量型问题优先带数字的句子；找不到就判 `insufficient`，不会编一个答案。
+**问题和任务分开处理**：case.json / task.md 里的 `questions`/`tasks` 先走问答/任务分支，论文本身仍抽科学断言；只有问题、没有显式 `claims` 时，仍从论文抽断言（用于 assertions/nanopublication），不会只输出问句。
+
+**需要模型判断的字段**：翻译、目标语言不是原文语言的答案/摘要、开放问题，由执行模型完成判断。
+翻译由执行模型生成，并且**翻译后必须复核**：overlay 同时写 `translation` 和 `translation_review`
+（示例：`{"ok": true, "issues": []}`）；脚本还会检查目标语言、占位符、空值等结构条件。
+缺译文或复核时字段会出现在 `result.json.agent_guidance.needs_agent`；执行 Agent 把值写成
+`/app/work/agent_fields.json` 后重跑：
+
+```bash
+python3 /skills/weekly-skill/scripts/run.py --input /input --out /app/output \
+  --agent-fields /app/work/agent_fields.json
+```
+
+overlay 支持顶层/嵌套字段（如 `payload.translation`）；`case_id` 永远保留原值。不补写时字段会明确写
+`__NEEDS_AGENT__`（字符串）或 `{"status": "needs_agent"}`，并置 `status=partial`，不会假装已经翻译/回答。
+平台式运行（`--out /app/output`）下，若 `/app/work/agent_fields.json` 已存在且其中的 `case_id` 与输入
+匹配，没有显式 `--agent-fields` 也会自动合并；`case_id` 不匹配则忽略并写 warning。
+翻译的最小 overlay 形态：
+`{"payload":{"translation":"<译文>"},"translation_review":{"ok":true,"issues":[]}}`。
+**推荐的一次完成路径**：如果题目要求翻译/开放问答，执行 Agent 先读 `/input/task.md` 和论文，
+把 `answers`、`translation`、`translation_review` 预先写进 `agent_fields.json`，再**一次性**运行
+`--agent-fields`，结果直接是 `complete`；不需要先跑一遍产生 `partial`。
+只有无法预判字段、需要先看 `agent_guidance` 时，才走“第一遍 → 补写 overlay → 重跑”的兼容路径。
+
+**内部多轮、单一交付**：执行 Agent 可以在内部反复做“抽取 → 回答/翻译 → 独立复核 → 修正”，
+但中间结果只写 `/app/work/`（例如 `/app/work/draft`），不要写 `/app/output`。
+只有最终通过检查的结果才写到 `/app/output`；用户只看到最终结论，不应该看到中间的
+`partial`、草稿、待办字段或审阅过程。最终交付前至少检查：
+`status=complete`、`contract_completeness.missing=[]`、`needs_agent=[]`、
+`translation_review` 全部 `passed=true`、`content_audit` 中没有未复核的 high issue，
+且没有 `__NEEDS_AGENT__` 占位符。
+如果平台允许子智能体，翻译/断言复核可另开一个盲评子智能体；不允许时由执行模型自审，
+并在 `report.md` 如实写明。
+
+**断言原子化复核（机器规则拆不动时的内部步骤）**：规则层会安全地拆分号、并列/转折、因果、
+`including`/指标列表、`compared to` 等模式；遇到共享主语、共享谓语、因果链、跨句合并或
+`Both X and Y` 仍读成一条的情况，执行 Agent 在内部把 claims 重写为可独立判断的原子断言，
+写入 `agent_fields.json` 的 `claims`（契约字段叫 `assertions` 时用 `assertions`；字段与提取结果相同，每条必须有 `text`、`status`、
+`confidence`、`evidence`）。只允许拆分/改写原文已有事实，不能新增数字或结论；证据必须能回到
+原文页码和引文。最终 `claims` 以 overlay 为准；单篇案例中脚本也会替换 `papers[0].claims`，
+多篇案例保留脚本抽取结果供追溯。
+
+**内容红队复核（回答/翻译完成后的内部步骤）**：不要只检查格式。执行 Agent 应把当前
+`answers`、`claims`、`translation` 和原文交给一个独立上下文的 reviewer，要求它尝试反驳，
+重点查：
+- `all`、`every`、`always`、`never`、`matches or exceeds`、`on par` 等全称结论；
+- 全称结论附近是否有更低的行值/例外，尤其是表格中的逐行数字；
+- 数值单位、训练步数、模型规模、数据子集等口径是否一致；
+- 主体/关系方向是否反了，证据是否只支持了 claim 的一部分。
+
+reviewer 的 issue 写到 `/app/work/content_review.json`；执行 Agent 修正后再重跑。最终
+`result.json` 的 `content_audit` 为空，或每条都已在答案/报告里明确处理。平台允许子智能体时
+另开盲评 reviewer；不允许时由执行模型按同一清单自审，并在 `report.md` 如实写明。
+
+高置信 issue 是 `severity=high`（例如全称附近直接出现更低数值）；未处理时脚本会把
+`status` 降为 `partial` 并要求复核。修复答案后重跑即可；如确认是误报，在 overlay 写：
+
+```json
+{"content_review": {"reviewed": [
+  {"field": "answers.Q2", "type": "universal_with_lower_value",
+   "resolution": "已核对原文，确认没有例外"}
+]}}
+```
+
+`content_audit` 还会带 `warning` 级别的反向检索候选（原文转折/更低语义句）和表格行扫描
+候选（答案涉及页存在更低数值行）；这两个是复核入口，不自动改 claim 状态。
+
+**答案覆盖复核（防“答对但漏关键细节”）**：内容红队只抓过度概括还不够。回答每个问题前，
+执行 Agent 应核对并补充与问题相关的关键细节，除非明确与问题无关：
+- 同一指标是否有不同口径：摘要/正文/不同表格，例如官方 GLUE 80.5 与 Table 1 Average 82.1
+  （WNLI 被排除）、7.7 个百分点与 4.5%/7.0%；
+- 主表是否有多行/多规模：例如 LoRA Table 4 的 4.7M 与 37.7M 行，不能只报其中一行；
+- 模型规模/数据子集/消融是否改变结论：例如 ImageNet 最深 152 层与 CIFAR 的 1202 层；
+- 表注/脚注/部署或实现限制：例如 WikiSQL ±0.5% 波动、35MB 只是 LoRA 权重而基座仍需要 350GB、
+  25% 训练加速与吞吐 43.1 vs 32.5 tokens/s 不是同一口径；
+- 方法限制、失败情形、未来工作是否限制题目答案。
+
+覆盖复核的 reviewer 要尝试指出“基线已经答出、当前答案没答出的相关细节”；确认相关后补入，
+不相关则不要为了长而堆数字。`content_audit` 抓不到这类遗漏，必须靠这一步。
+
+**工具与模型选择**：默认只用本地 TF-IDF 向量和执行模型，不自动出网、不自动调用本地模型。
+执行 Agent 必须先询问用户，把选择写进 `/app/work/tool_choice.json`，例如
+`{"embedding": "local"}`，或传 `--embedding-backend`：
+
+- `embedding`: `tfidf`（默认）/ `local` / `web`；
+- 翻译固定由 `executing-agent`（执行模型自己）完成，不提供本地/网页翻译后端选项。
+
+脚本不会越过这个选择自动调用未选后端；`result.json.tool_choice` 记录本次选择。
+翻译由执行模型生成后写进 overlay；脚本不会偷偷调用翻译模型。
+
+**问题式输入**（以 `?` 结尾、以 what/how/does 等开头，或"总结/列出/翻译"这类任务祈使句）：
+不判"支持/冲突"，改为在全文句子里找回答句——英文用实词覆盖（≥0.6）+ 短语覆盖（≥0.25）+ focus 命中，
+中文用去疑问词后的 2-gram 覆盖；数量型问题优先带数字的句子；找不到就判 `insufficient`。中文问题不需要
+英文问句的模板也能命中（`tests/cjk.py` 有回归）。
+对论文里的全称结论（如 "matches or exceeds ... on all datasets"、"always"、"all tasks"），回答时要
+逐项核对同一段/表格中的数字；有例外就明确指出，不要把摘要的全称句原样当成已证实结论。
+候选句还会用**本地 TF-IDF 向量**（英文词 + 中文 2-gram，零依赖、不出网）重排；显式选择 local/web
+embedding 时改用模型向量，否则保持本地 TF-IDF。非数量型问题向量权重 0.10，数量型问题保留数字覆盖
+排序以避免把 175B 这类答案挤掉。问答结果的 `checks.qa_vector_mode` 会如实写
+`local-tfidf` / `local-embedding` / `remote-embedding`；词面模式不是语义 embedding。
 
 **没有 shell / 不能执行脚本时**（只能读写文件的情况）：按下面的最小形状手写
 `/app/output/result.json`，字段名必须一致，值按原文逐条填；拿不准的写 `insufficient`
@@ -73,10 +172,13 @@ python3 /skills/weekly-skill/scripts/run.py --input /input --out /app/output
 三种进入方式，优先级：`--text` > `--case` > `--input`。
 
 - `--input <目录>`（默认 `/input`，存在时自动使用）：目录里有 `case.json` 就按它读，
-  没有就扫描目录下的 `.pdf/.txt/.md`，每个文件一条任务。字段名容错：
-  `text/content/body`、`path/file/pdf/source`、`papers/documents/files` 等价；
-  断言可放在 `claims/assertions/questions` 下（自动切到 assign 模式）；
-  单篇论文也可以写成 `{"paper": {...}, "claims": [...]}` 这种嵌套形式。
+  没有就扫描目录下的 `.pdf/.txt/.md/.docx/.pptx/.xlsx/.html/.csv`，每个文件一条任务。字段名容错：
+  `text/content/body/passage/abstract`、`path/file/pdf/material_path/source`、
+  `papers/documents/files/materials` 等价；`materials` 可以是列表、`{id: path}` 映射，
+  或带 `source_id` 的条目；`task.md` 现在会被读（不当论文），显式的 Questions/Tasks/问题/任务
+  小节会进入问题清单，fenced JSON 里的 `output_contract` 也会作为契约提示。
+  断言可放在 `claims/assertions` 下（assert 模式）；`questions/queries/tasks` 是问题/任务，
+  两者可以同时出现。单篇论文也可以写成 `{"paper": {...}, "claims": [...]}` 这种嵌套形式。
 最小案例（`--case case.json`）：
 
 ```json
@@ -89,6 +191,8 @@ python3 /skills/weekly-skill/scripts/run.py --input /input --out /app/output
 - `--case <case.json>`：同上，显式指定文件。
 - `--text <文件>`：直接给论文文本或 PDF。
 - `--claims <文件>`：外部断言，每行一句或 JSONL 的 `text` 字段。
+- `--agent-fields <json>`：执行 Agent 补写的契约字段（翻译、目标语言答案等）；可多次重跑，
+  `case_id` 保留，其余字段按 overlay 覆盖。
 
 PDF 走系统 `pdftotext -enc UTF-8`（**不要加 `-layout`**）：默认模式按阅读顺序输出，
 双栏论文能保持句子完整；`-layout` 会把左右栏并到同一行，实测在 Nature Photonics 上出现
@@ -107,7 +211,8 @@ PDF 走系统 `pdftotext -enc UTF-8`（**不要加 `-layout`**）：默认模式
 没有标点的块会按 320 字符窗口切（`chunk_window=true`），不会被整块丢掉；
 扫描件（无文字层）会给出"需要 OCR"的告警，本技能不含 OCR——镜像里没有 tesseract，写了也验不了。
 
-**输入不合法也不崩**：`case.json` 不是合法 JSON 时按纯文本论文处理并记 `warnings`；
+**输入不合法也不崩**：`case.json` 不是合法 JSON 时优先扫描同目录的真实材料；没有材料才把原文当纯文本。
+显式写 `papers: []` / `materials: []` 时不会偷偷补扫目录，而是产出空结果并记 `no_papers`。
 目录为空时输出空 `papers` 并记 `warnings`。评测机上"跑完并留下可读的失败原因"比"报错退出"划算。
 
 ## 来源元数据
@@ -130,6 +235,10 @@ PDF 走系统 `pdftotext -enc UTF-8`（**不要加 `-layout`**）：默认模式
 `--mode assign`：断言来自外部，证据在正文其余位置检索（排除同名 span），
 判定加入数值一致性与极性一致性检查。这是“断言校验”的用法。
 
+**问题 + 断言同时出现**：`questions/queries/tasks` 的问题走问答分支，`claims/assertions`
+仍走校验分支。**只有问题、没有显式 claims** 时，仍从论文抽科学断言（`extract` 分支）并另外回答问题；
+因此 `assertions`/`nanopublications` 不会退化成一组问句。问题行带 `qid`，可从 `answers` 关联回输入。
+
 ## 输出（`--out` 目录）
 
 | 文件 | 内容 |
@@ -140,21 +249,34 @@ PDF 走系统 `pdftotext -enc UTF-8`（**不要加 `-layout`**）：默认模式
 | `spans-<paper>.jsonl` | 带锚点的句组（检索与引证单元） |
 | `questions.md` | 拿不准的条目：卡在哪、缺什么、可选答案 |
 
-`result.json` 除逐案例的 `papers[]` 外，还按平台契约给了四个顶层字段：
+`result.json` 除逐案例的 `papers[]` 外，还按平台契约给了核心顶层字段。**契约优先**：
+`case.json` / `task.md` 声明的 `output_contract` 字段会同时写到顶层（名字原样、嵌套结构原样）
+和 `outputs` 下；契约字段名与我们的核心字段同名时（如 `answers`/`status`/`sources`），
+顶层使用契约形状，`outputs` 保留同一份值，`case_id` 始终是输入值。
 
 - `status`：`complete` / `partial` / `failed`（有论文且无致命错误才算 complete）；
+- `status_reason`：为什么是这个状态（读取失败、缺断言、契约字段需 Agent 补写、未回答问题等）；
 - `sources`：每篇论文的 id、标题、作者/年/DOI/版本与**缺哪一项**；
 - `uncertainty`：各判定状态计数，以及需要人工确认的条数；
+- `change_records`：抽取、契约填充、overlay 合并记录（不含模型调用）；
+- `contract_completeness`：契约字段的 `fields / produced / missing / needs_agent`；
+- `agent_guidance`：需要执行 Agent 补写的字段、未回答问题、`--agent-fields` 用法与源码片段；
 - `evidence[].minimal_span`：覆盖全部关键数字且实词覆盖 ≥65% 的最短逐字窗口（带偏移），不足则留空；
 - `subject` / `relation` / `object`：断言的主体-关系-对象（启发式、均为原句子串）；
 - `relation_type`：受控关系类型（achieve/improve/reduce/... 15 类，映射不到为 null）；
 - `checks.too_broad`：疑似过宽的绝对化词（只标复核，不改状态）；
+- 问题式回答的 `checks.qa_vector` / `checks.qa_vector_mode`，以及 `answers[].qa_vector` /
+  `qa_vector_mode`：本地 TF-IDF 向量分与来源（`local-tfidf`）；非数量型问题参与排序。
 - `atoms`：复合断言的原子视图——`[{text, start, end}]`，按分号/对偶连词切成逐字子句（带偏移）；
 - `answers`：回答视图——每条断言/问题给出 `question`、`answer`（证据句）、`status`、`confidence`、`page`、`span_id`；
-  `output_contract` 里出现 `answer(s)` 字段时直接从它取值，不再落到 `_not_produced`；
-- `output_contract` + `outputs`：案例里有 `output_contract`（或 `contract` / `expected_outputs`）就原样回显，
-  并逐字段对上产物——`claims`/`evidence` 直接给数组，`nanopubs`/`report`/`questions` 给文件名，
-  给不了的字段列进 `outputs._not_produced`，不假装产出。
+  问题行的 `kind=question`、保留输入 `qid`；`qa_answers` 只放问题式回答（不含自动生成的 open_question）。
+- `questions` / `task`：case.json 或 task.md 给出的问题/任务，及 task.md 的路径、字节数和契约来源。
+- `output_contract` + `outputs`：案例里有 `output_contract`（或 `contract` / `expected_outputs` /
+  `output_schema` / 嵌套 `fields`）就原样回显；支持 string、字段名数组、字段对象数组、
+  普通字段映射和 JSON Schema（含嵌套 `properties` / `required` / `items`）。能确定性给的给值
+  （断言、证据、来源、答案、状态、变更记录、元数据、文件等），给不了的字段写
+  `outputs._not_produced` 并在 `agent_guidance` 说明，不假装产出。
+  契约里出现 `answer`/`answers` 时从问题回答视图取值，不再落到 `_not_produced`。
 
 三例实际输出（真实 PDF 页码与块锚点、纯文本、证据不足时提问）见 [EXAMPLES.md](./EXAMPLES.md)；
 评分维度到证据的逐项对照见 [EVIDENCE.md](./EVIDENCE.md)。
@@ -192,17 +314,32 @@ PDF 输入时，`result.json` 里每篇论文带 `outline`：先按纯文本挑�
 | 字段 | 类型 | 含义 |
 |---|---|---|
 | `case_id` | string | 案例标识（来自 `case.json` 的 `case_id`/`id`，否则取目录名） |
-| `status` | string | `complete` / `partial` / `failed`；有论文、无致命错误且至少 1 条断言才是 complete |
+| `status` | string | `complete` / `partial` / `failed`；有论文、无致命错误、至少 1 条断言且契约字段全部产出/无需 Agent 才是 complete |
+| `status_reason` | string | 状态原因：读取错误、无断言、契约字段需 Agent、未回答问题等 |
 | `input` | string | 输入来源标签（文件、目录或 case） |
 | `generated_at` | string | 生成时间（UTC，ISO 8601） |
 | `warnings[]` / `errors[]` | array | 告警与错误；错误形如 `{paper, kind, detail}`（如 `text_unavailable`、`no_papers`） |
 | `papers[]` | array | 每篇论文的记录（见下） |
 | `sources[]` | array | `{id, title, meta}`：论文 id、标题与元数据 |
-| `uncertainty` | object | `by_status`、`needs_human`、`conflicts[]`、`unresolved[]`、`not_reported` |
-| `answers[]` | array | 回答视图：`{id, question, answer, status, confidence, page, span_id, section, reason}` |
+| `uncertainty` | object/array | `by_status`、`needs_human`、`conflicts[]`、`unresolved[]`、`not_reported`；按科学断言行统计，问题行不计入 `by_status`，未回答问题进入 `unresolved` |
+| `answers[]` | array/object | 回答视图：`{id, qid, kind, question, answer, status, confidence, page, span_id, section, reason}`；问题式回答另有 `qa_vector`/`qa_vector_mode`；契约声明同名时按契约 |
+| `qa_answers[]` | array | 只含 `kind=question` 的问题式回答，不含自动生成的 open_question |
+| `questions[]` | array | case.json/task.md 的问题/任务，保留 `id` |
+| `task` | object | task.md 的路径、字节数、问题、契约来源；不当论文 |
+| `constraints[]` / `scope[]` | array | 案例约束与证据范围；页码/章节范围会实际过滤，识别不了的写 warning |
+| `scope_reports[]` | array | 每篇论文的 `applied/filtered/kept_spans/allowed_pages/allowed_sections/warning` |
+| `translation_review[]` | array | 译文复核：`field/passed/checks/issues/model_review`；缺复核时 `passed=false` |
+| `content_audit[]` | array | 内容红队提示：全称结论附近出现更低比较数值等风险；需复核，不自动改 claim 状态 |
+| `content_review` | object | overlay 里的复核结果；`reviewed[]` 按 field/type 接受或解释审计 issue |
+| `tool_choice` | object | 工具策略：`ask_first`；`translation`=`executing-agent`；`embedding`=`local-tfidf/local/web`；含 `embedding_options` |
+| `language` | object | source/target language 等案例字段（原样记录） |
+| `glossary` | object/array | 案例术语表（原样记录） |
+| `change_records[]` | array | 抽取/契约/overlay 处理记录 |
+| `contract_completeness` | object | `fields`、`produced`、`missing`、`needs_agent` |
+| `agent_guidance` | object | 需要 Agent 补写的字段、未回答问题、overlay 重跑命令；没有缺口时不出现 |
 | `output_contract` | object/array/string | 案例契约原样回显 |
 | `outputs` | object | 逐契约字段的值；给不了的字段列入 `_not_produced` |
-| `stats` | object | `{papers, claims, questions, meta_questions, elapsed_s}` |
+| `stats` | object | `{papers, claims, questions, meta_questions, elapsed_s}`；`claims` 只数非问题断言，`papers[].claims` 仍保留问题行供回答/溯源 |
 
 每篇论文 `papers[]`：`paper{id, title, meta{id,title,authors,year,doi,version,source,missing,text_extractor}}`、
 `claims[]`、`stats`、`outline`（PDF 标题/文献区）、`questions[]`（自动生成的待答问题）。
@@ -212,13 +349,13 @@ PDF 输入时，`result.json` 里每篇论文带 `outline`：先按纯文本挑�
 | 字段 | 类型 | 含义 |
 |---|---|---|
 | `claim_id` | string | 断言标识（`c001`…） |
-| `text` | string | 断言原文（extract 模式逐字取自原文） |
+| `text` | string | 断言文本（extract 模式通常逐字取自原文；`including-list`/共享主语/编号列表拆出的部分由共同前缀+原文片段组成） |
 | `status` / `reason` / `confidence` | string/string/number | 判定结果与置信度 |
 | `confidence_basis` | object | `{method, rule, score, overlap, numbers_missing, polarity_same, verbatim, margin}` |
 | `subject` / `relation` / `object` | string/null | 启发式主体-关系-对象（原句子串） |
 | `relation_type` | string/null | 15 类受控关系类型之一 |
 | `evidence[]` | array | 见下 |
-| `checks` | object | `numbers_missing[]`、`polarity_same`、`unit_conflicts[]`、`entity_missing[]`、`overlap`、`margin`、`verbatim`、`verbatim_parts`、`minimal_span`、`attributed_elsewhere`、`too_broad[]` |
+| `checks` | object | `numbers_missing[]`、`polarity_same`、`unit_conflicts[]`、`entity_missing[]`、`overlap`、`margin`、`verbatim`、`verbatim_parts`、`minimal_span`、`attributed_elsewhere`、`too_broad[]`；问题式回答另有 `qa_vector`、`qa_vector_mode` |
 | `claim_marks[]` | array | 数字/型号/方向/否定标注：`{type, text, start, end}` |
 | `atoms[]` | array | 复合断言的原子视图 `{text, start, end}`（可能为空） |
 | `source_span` / `section` / `attributed` | string/string/bool | 来源句组、章节、是否转述他人 |
@@ -268,10 +405,18 @@ python scripts/run.py --text paper.pdf --claims claims.jsonl --answers answers.j
 
 # 平台式调用：读 /input（有 case.json 用它，没有就扫 PDF/TXT），结果写 /app/output
 python scripts/run.py --input /input --out /app/output
+
+# 执行 Agent 补写翻译/目标语言答案后重跑（overlay 只覆盖给出的字段）
+python scripts/run.py --input /input --out /app/output \
+    --agent-fields /app/work/agent_fields.json
 ```
 
-无第三方依赖（仅标准库 + numpy 可选），默认检索为词面基线 `tfidf-char-ngram`。
-设置 `EMBED_API_BASE` / `EMBED_API_KEY` / `EMBED_MODEL` 后自动切换到远端 embedding，
+无第三方依赖（纯标准库），默认检索为词面基线 `tfidf-char-ngram`。
+显式选择本地 embedding：`NANOPUB_EMBED_BACKEND=local`，并配置
+`NANOPUB_LOCAL_EMBED_BASE`（OpenAI-compatible /v1 或 Ollama）与
+`NANOPUB_LOCAL_EMBED_MODEL`；显式选择远端：`NANOPUB_EMBED_BACKEND=web`，并配置
+`EMBED_API_BASE` / `EMBED_API_KEY` / `EMBED_MODEL`。也可写
+`/app/work/tool_choice.json` 或传 `--embedding-backend`。未选择时不会自动调用外部工具；
 `result.json` 的 `retrieval_mode` 会如实标注所用方式。
 
 **环境与安装**：Python 3.8+（`ast.parse(feature_version=(3,8))` 对全部脚本做过语法检查）。
@@ -279,12 +424,33 @@ python scripts/run.py --input /input --out /app/output
 不写死绝对路径，也不读用户目录。`pdftotext` 可选（没有时自动用内置解析器），
 `NANOPUB_PDF_LAYER=auto|poppler|builtin` 可指定抽取层，实际用哪层写在
 `result.json` 的 `papers[].paper.meta.text_extractor`。
+资源入口清单是 `environment/resources.yaml`。
 入口 `scripts/run.py`；输出契约 `schema/record.schema.json`；标注样例 `tests/gold.json`（7 组 72 条）。
+
+## 已知边界（2026-12-15）
+
+- **翻译/目标语言输出**：翻译由执行模型生成；overlay 必须同时给 `translation` 和
+  `translation_review`。脚本会复核目标语言、占位符、空值等结构条件；没有译文/复核时结果是
+  `partial` 并带明确原因，不会把原文当译文，也不会编造译文。语义忠实度仍由执行模型/复核人负责。
+- **问答向量**：默认本地 TF-IDF/中文 2-gram 向量重排（`qa_vector_mode=local-tfidf`），
+  零依赖、不出网；显式选择 local/web embedding 后改用模型向量（`local-embedding` /
+  `remote-embedding`）。未选模型时仍是词面向量，不解决同义改写/跨语言翻译。
+- **证据范围**：`evidence_scope` / `constraints` 中的页码和章节范围会实际过滤 span/断言/问答；
+  `"whole paper"`/`全文` 不过滤。识别不了的范围不假装执行：写 `scope_reports` 的 warning，
+  并保留原 span；图表内部和"排除某节"这类复杂范围仍需人工/Agent 处理。
+- **扫描件/图片**：本技能不内置 OCR；无文字层的 PDF 会给出 `text_unavailable`/`needs OCR`
+  警告。有平台 OCR / 文本工具时，先把材料转成文本或先在 agent 侧读取，再让本技能处理。
+- **Office/HTML**：`.docx/.pptx/.xlsx/.html` 只用标准库取文本层（xlsx 按单元格文本行，不能恢复
+  合并单元格/列宽/公式几何）；PDF 仍优先用 poppler，缺 poppler 时用内置解析器并标注来源。
+- **未知契约字段**：不认识的字段不会被编造成内容，而是写入 `outputs._not_produced` 和
+  `agent_guidance`；`agent_guidance` 给出的字段路径可直接作为 overlay 的嵌套键。
+- **平台资源**：`interface-example` / `execution-contract` 由评测平台提供，不随本包提交。
+  本技能按运行时的 `case.json`、`task.md` 和 `output_contract` 自适应，不依赖固定文件路径。
 
 ## 判定与阈值
 
 规则、阈值、标定方法与已知失效模式见 [RULES.md](./RULES.md)；
-文献里各类形态与内容类型（72+ 条）的覆盖状态见 [COVERAGE.md](./COVERAGE.md)。
+文献里各类形态与内容类型（72+ 条）的覆盖状态见 [RULES.md 附录](./RULES.md)。
 默认 `tau_high=0.38`、`tau_low=0.20`、`lex_min=0.40`，三者都可在命令行覆盖（`--tau-high`、`--tau-low`、`--lex-min`）。
 
 ## 自检与评估

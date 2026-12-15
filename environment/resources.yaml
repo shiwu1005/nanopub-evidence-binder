@@ -1,0 +1,133 @@
+# Resource entry point for the evaluator.
+# All paths are relative to the directory that contains SKILL.md.
+challenge:
+  id: product-arena-09-0e8befd4
+  title: 阅读14｜Nanopublication
+  track: literature-reading
+  family: reading
+
+skill:
+  name: nanopub-evidence-binder
+  version: 2.6.0
+  entry: SKILL.md
+  license: MIT
+  description: "科研论文断言拆解、最小证据绑定、来源元数据、问答/翻译复核与结果契约导出 Skill。"
+
+runtime:
+  python: ">=3.8"
+  notes: "标准库优先；不依赖第三方 Python 包。PDF 优先使用系统 pdftotext，缺失时回退到内置解析器并如实标注。默认不调用网络或模型。"
+  optional_packages: []
+  network_required: false
+  gpu_required: false
+
+bundled:
+  scripts:
+    - scripts/run.py
+    - scripts/caseio.py
+    - scripts/claims.py
+    - scripts/segments.py
+    - scripts/retrieve.py
+    - scripts/units.py
+    - scripts/fonts.py
+    - scripts/tables.py
+    - scripts/escalate.py
+    - scripts/pdffallback.py
+    - scripts/baseline.py
+    - scripts/calibrate.py
+  schema:
+    - schema/record.schema.json
+  data:
+    - scripts/lexicon.json
+  docs:
+    - SKILL.md
+    - RULES.md
+    - SUBMISSION.md
+    - README.md
+    - EXAMPLES.md
+    - BENCH.md
+    - EVIDENCE.md
+  tests:
+    - tests/
+  examples:
+    - EXAMPLES.md
+
+io:
+  input: /input
+  work: /app/work
+  output: /app/output
+  required_output_files:
+    - result.json
+  entry_script: run.sh
+  entry_url: skill://run.sh
+  produced_artifacts:
+    - result.json
+    - report.md
+    - nanopubs.jsonld
+    - questions.md
+  workflow:
+    phases: "1 preferred; 2 fallback"
+    internal_rounds:
+      enabled: true
+      draft_output: "/app/work/draft"
+      final_output: "/app/output"
+      description: "The executing Agent may run multiple internal rounds (extract -> answer/translate -> independent review -> fix); intermediate results stay under /app/work. Only the final complete result is written to /app/output and shown to the user. Final gate: status=complete, missing=[], needs_agent=[], translation_review passed, no __NEEDS_AGENT__ placeholders."
+    one_pass:
+      description: "If the task needs translation or open-ended answers, the executing Agent first reads /input/task.md and the paper, writes answers/translation/translation_review to /app/work/agent_fields.json, then invokes the entrypoint once with --agent-fields; result is complete without a partial first run."
+      command: "bash run.sh /input /app/output --agent-fields /app/work/agent_fields.json"
+    claim_refinement:
+      mode: "executing-agent internal round"
+      output: "/app/work/agent_fields.json claims"
+      description: "For shared-subject, causal, cross-sentence or Both-X-and-Y claims that safe rules cannot split, the Agent rewrites atomic claims with original evidence; overlaid claims are used as the final contract claims."
+    content_review:
+      mode: "executing-agent internal red-team"
+      output: "/app/work/content_review.json"
+      description: "After answers/claims/translation are drafted, an independent reviewer (or the executing model self-review when subagents are unavailable) tries to falsify universal claims, per-row table values, units, directions and exceptions. Fix issues before writing final output; result.json content_audit lists remaining risks."
+      resolution: "Unresolved severity=high issues make status partial. To accept a false positive, add content_review.reviewed entries keyed by field/type to the overlay."
+    coverage_review:
+      mode: "executing-agent internal review"
+      description: "After fact-checking, look for relevant details the answer omitted: parallel metrics/table-versions, all rows of the main comparison table, model-scale or dataset ablations, captions/footnotes, deployment and method limitations. This catches silent omissions that content_audit cannot."
+    stage_1: "Fallback only when fields cannot be predicted: write result.json and agent_guidance; no model/network call is made automatically."
+    stage_2: "Write the model fields plus translation_review to agent_fields.json, then rerun with --agent-fields."
+    translation_review:
+      required: true
+      mode: "deterministic structural checks plus model-supplied translation_review"
+    tool_choice:
+      policy: ask_first
+      embedding_choices: [tfidf, local, web]
+      translation: executing-agent
+
+tools:
+  policy: ask_first
+  no_auto_network: true
+  description: "需要模型或外部工具时，先询问用户，并选择本地或网页；不得自动调用未选择的工具。"
+  backends:
+    agent:
+      description: "执行 Agent/模型本身；翻译写入 agent_fields.json，随后做复核。"
+    local:
+      description: "本地模型或本地 embedding 服务；通过显式 --tool-choice/环境配置启用。"
+    web:
+      description: "网页/远端 API；仅在选择 web 且提供凭据时使用。"
+  platform_tools:
+    - official-deepseek-harness
+    - scientific-python
+    - pdf-text-tool
+    - pdf-render-tool
+    - ocr-tool
+    - office-renderer
+    - font-discovery
+
+embedding:
+  default: local-tfidf
+  local_model:
+    optional: true
+    description: "可选本地 embedding 服务（OpenAI-compatible / Ollama）；未配置时回退到本地 TF-IDF。"
+  web_model:
+    optional: true
+    description: "可选远端 embedding；必须先询问用户并显式选择 web。"
+
+constraints:
+  text_files_max: 50
+  per_file_bytes_max: 512000
+  total_bytes_max: 2097152
+  symlinks: false
+  prepared_answers: false

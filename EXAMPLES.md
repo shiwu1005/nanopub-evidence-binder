@@ -15,7 +15,7 @@ python scripts/run.py --text arXiv-1706.03762.pdf \
 | 输入 PDF | 2215244 字节 |
 | SHA-256 | `bdfaa68d8984f0dc02beaca527b76f207d99b666d31d1da728ee0728182df697` |
 | 文本抽取层 | `pdftotext` |
-| 用时 | 1.01 s |
+| 用时 | 0.99 s |
 | 断言 | 5 |
 
 | # | 断言（截断） | 判定 | 置信 | 页码 | span | 最小片段（截断） |
@@ -118,7 +118,7 @@ python scripts/run.py --text tests/fixtures/nphoton-default.txt \
 | c001 | In particular, the best model reaches the accuracy … | `supported` | 0.85 | None | `b0001-s02` | the best model reaches the accuracy of … |
 | c002 | Second, we train our models on random subsets of 9M… | `supported` | 0.85 | None | `b0004-s02` | we train our models on random subsets o… |
 | c003 | However, the picture changes if the models are trai… | `supported` | 0.85 | None | `b0003-s01` | the picture changes if the models are t… |
-| c004 | The BiT CNNs outperform ViT on ImageNet, but with t… | `supported` | 0.85 | None | `b0004-s01` | The BiT CNNs outperform ViT on ImageNet… |
+| c004 | The BiT CNNs outperform ViT on ImageNet | `supported` | 0.85 | None | `b0004-s01` | The BiT CNNs outperform ViT on ImageNet |
 | c005 | Hybrids improve upon pure Transformers for smaller … | `supported` | 0.85 | None | `b0004-s01` | Hybrids improve upon pure Transformers … |
 
 `questions.md` 内容：

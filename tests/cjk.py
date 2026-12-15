@@ -75,6 +75,20 @@ def main():
     if any(not c.get("source_span") for c in ext):
         fails.append("claim without span anchor")
 
+    # 问题式输入（中文）：直接问句不能再按"断言"检索；要找到回答句并保留引用。
+    for q, expect in (
+        ("3 dB 带宽约为多少？", "16 GHz"),
+        ("零源漏偏压下的外响应度是多少？", "1.5 mA/W"),
+        ("外响应度最大达到多少？", "6.1 mA/W"),
+    ):
+        ans = claimmod.answer_question(q, spans)
+        if not ans or expect not in ans.get("sentence", ""):
+            fails.append("zh QA %s -> %s" % (q, (ans or {}).get("sentence", "None")))
+        elif not ans.get("focus_hit"):
+            fails.append("zh QA focus not hit: %s" % q)
+        elif ans.get("vector_mode") != "local-tfidf":
+            fails.append("zh QA vector mode: %s" % q)
+
     got = _assign(ZH, CASES, fails)
     got_real = _assign(ZH_REAL, REAL_CASES, fails)
 

@@ -1,8 +1,9 @@
 """混合检索：向量分 0.6 + 词面覆盖 0.4，检索单元是 span。
 
-向量分默认是字符 n-gram / 词的 TF-IDF 余弦（零依赖、可复现）；
-设置 EMBED_API_BASE / EMBED_API_KEY / EMBED_MODEL 后改用远端 embedding，
-并通过 mode 字段如实标注，词面基线不会被说成语义向量。
+向量分默认是字符 n-gram / 词的 TF-IDF 余弦（零依赖、可复现）。
+只有显式选择后才会使用模型 embedding：本地模型（NANOPUB_EMBED_BACKEND=local）
+或远端 API（=web），选择方式可以是环境变量或 /app/work/tool_choice.json。
+未选择时不发起网络/本地模型调用；mode 会如实标注用的是哪一层。
 """
 import json
 import math
@@ -64,10 +65,89 @@ class LexIndex:
         return out
 
 
+def embedding_backend():
+    """返回显式选择的 embedding 后端：local / web / tfidf / None。
+
+    先看环境变量；没有时读 /app/work/tool_choice.json 的 embedding 字段。
+    这里的“选择”由执行 Agent 询问用户后写入；默认不自动调用外部工具。
+    """
+    val = str(os.environ.get("NANOPUB_EMBED_BACKEND") or "").strip().lower()
+    if not val:
+        path = os.environ.get("NANOPUB_TOOL_CHOICE_FILE") or "/app/work/tool_choice.json"
+        try:
+            if os.path.isfile(path):
+                with open(path, "r", encoding="utf-8-sig") as fh:
+                    data = json.load(fh)
+                if isinstance(data, dict):
+                    v = data.get("embedding") or data.get("embedding_backend")
+                    if isinstance(v, str):
+                        val = v.strip().lower()
+        except Exception:
+            val = ""
+    return val or None
+
+
+def _post_embeddings(url, payload, key=""):
+    headers = {"Content-Type": "application/json"}
+    if key:
+        headers["Authorization"] = "Bearer " + key
+    req = urllib.request.Request(url, data=json.dumps(payload).encode(), headers=headers)
+    with urllib.request.urlopen(req, timeout=30) as fh:
+        return json.load(fh)
+
+
+def _local_embed(texts):
+    """本地 embedding：OpenAI-compatible /v1/embeddings 或 Ollama /api/embeddings。"""
+    base = (os.environ.get("NANOPUB_LOCAL_EMBED_BASE") or
+            os.environ.get("LOCAL_EMBED_API_BASE") or
+            os.environ.get("OLLAMA_HOST") or "").strip()
+    if not base:
+        return None
+    model = (os.environ.get("NANOPUB_LOCAL_EMBED_MODEL") or
+             os.environ.get("LOCAL_EMBED_MODEL") or
+             os.environ.get("OLLAMA_EMBED_MODEL") or
+             os.environ.get("OLLAMA_MODEL") or
+             os.environ.get("EMBED_MODEL") or "").strip()
+    if not model:
+        return None
+    style = (os.environ.get("NANOPUB_LOCAL_EMBED_STYLE") or "").strip().lower()
+    ollama = style == "ollama" or "ollama" in base.lower() or (
+        not style and os.environ.get("OLLAMA_HOST") and
+        not ("/v1" in base or base.rstrip("/").endswith("/embeddings")))
+    try:
+        if ollama:
+            url = base.rstrip("/")
+            if not url.endswith("/api/embeddings"):
+                url += "/api/embeddings"
+            out = []
+            for text in texts:
+                data = _post_embeddings(url, {"model": model, "prompt": text})
+                emb = data.get("embedding")
+                if not emb:
+                    return None
+                out.append(emb)
+            return out
+        url = base.rstrip("/")
+        if not url.endswith("/embeddings"):
+            url += "/embeddings"
+        data = _post_embeddings(url, {"model": model, "input": texts},
+                               os.environ.get("LOCAL_EMBED_API_KEY") or
+                               os.environ.get("NANOPUB_LOCAL_EMBED_KEY") or "")
+        return [d["embedding"] for d in data["data"]]
+    except Exception:
+        return None
+
+
 def embed_batch(texts):
+    backend = embedding_backend()
+    if not backend or backend == "tfidf" or not texts:
+        return None
+    if backend == "local":
+        return _local_embed(texts)
     base = os.environ.get("EMBED_API_BASE")
     key = os.environ.get("EMBED_API_KEY")
     model = os.environ.get("EMBED_MODEL", "text-embedding-nomic-embed-text-v1.5")
+    # web 也是显式选择；旧环境变量只有在 backend=web 时才会被使用。
     if not (base and key and texts):
         return None
     req = urllib.request.Request(
@@ -113,11 +193,12 @@ def rank(query, units, w_vec=0.6, w_lex=0.4, use_embedding=True, topk=None, excl
     lex = LexIndex(docs)
     vec = lex.score(query)
     mode = "tfidf-char-ngram"
-    if use_embedding:
+    backend = embedding_backend()
+    if use_embedding and backend and backend != "tfidf":
         emb = embed_batch([query] + docs)
         if emb:
             vec = [_cos(emb[0], e) for e in emb[1:]]
-            mode = "remote-embedding"
+            mode = ("local-embedding" if backend == "local" else "remote-embedding")
     ov = lex.overlap(query)
     want = {str(n).replace(",", "") for n in numbers or ()}
     qq = [q for q in qty.parse(query) if q["dim"]]

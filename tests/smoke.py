@@ -16,6 +16,7 @@ import claims
 import baseline
 import units
 import run as runner
+import retrieve
 
 STATUSES = {"supported", "weak_support", "numeric_mismatch", "unit_mismatch", "entity_mismatch",
             "direction_conflict", "polarity_conflict", "insufficient"}
@@ -67,6 +68,8 @@ def qa_checks(failures):
             failures.append("qa: %s -> %s (expected %s, cov=%s bigram=%s)" % (
                 question[:40], status, expect, (qa or {}).get("cov"), (qa or {}).get("bigram")))
             continue
+        if qa and qa.get("vector_mode") != "local-tfidf":
+            failures.append("qa vector mode: %s" % question[:40])
         if expect == "supported":
             ans = (qa or {}).get("sentence") or ""
             span = spans_by_id.get((qa or {}).get("span_id"))
@@ -158,6 +161,108 @@ def main():
     meta_checks(failures)
     baseline_checks(failures)
     qa_checks(failures)
+    # 证据范围必须真的过滤，而不只是把 scope 写进结果。
+    kept, rep = runner.apply_evidence_scope(spans, ["abstract only"], [], text)
+    if not rep.get("applied") or not kept or any("abstract" not in
+                                                 str(u.get("section") or "").lower()
+                                                 for u in kept):
+        failures.append("scope abstract filter failed: %s" % rep)
+    page_text = segments.load_text(os.path.join(HERE, "fixtures", "nphoton-default.txt"))
+    page_spans = segments.make_spans(segments.segment(page_text))
+    kept_p, rep_p = runner.apply_evidence_scope(page_spans, ["pages 2-3"], [], page_text)
+    if not rep_p.get("applied") or not kept_p or any(
+            u.get("page") not in (2, 3) for u in kept_p):
+        failures.append("scope page filter failed: %s" % rep_p)
+    # 资源入口和工具选择：默认不调用模型；显式 tfidf 时不发网络请求。
+    res_path = os.path.join(ROOT, "environment", "resources.yaml")
+    if not os.path.exists(res_path):
+        failures.append("environment/resources.yaml missing")
+    else:
+        res_txt = io.open(res_path, encoding="utf-8").read()
+        for key in ("challenge:", "skill:", "runtime:", "bundled:", "io:"):
+            if key not in res_txt:
+                failures.append("resources.yaml missing %s" % key)
+    old_backend = os.environ.get("NANOPUB_EMBED_BACKEND")
+    try:
+        os.environ["NANOPUB_EMBED_BACKEND"] = "tfidf"
+        if retrieve.embedding_backend() != "tfidf":
+            failures.append("embedding backend selection broken")
+    finally:
+        if old_backend is None:
+            os.environ.pop("NANOPUB_EMBED_BACKEND", None)
+        else:
+            os.environ["NANOPUB_EMBED_BACKEND"] = old_backend
+    # 论文正文里的 Question:/Answer: 行是论文内容；没有 source_span 的才是任务问题。
+    if runner._is_question_row({"text": "Answer: Yes, BERT improves.", "source_span": "b1"}):
+        failures.append("paper Answer: row misclassified as task question")
+    if not runner._is_question_row({"text": "What is the score?", "source_span": None,
+                                    "section": "question"}):
+        failures.append("task question row not detected")
+    enum_items = claims.split_including_list(
+        "The model achieves strong results, including 80.5% on GLUE, "
+        "86.7% on MultiNLI and 93.2 on SQuAD.")
+    if len(enum_items) != 3:
+        failures.append("including-list not split: %r" % (enum_items,))
+    list_items = claims.split_list_claims(
+        "The best model reaches 88.55% on ImageNet, 90.72% on ReaL, "
+        "and 94.55% on CIFAR-100.")
+    if len(list_items) != 3:
+        failures.append("metric-list not split: %r" % (list_items,))
+    if claims.split_list_claims(
+            "We use data from (Peters et al., 2018a; Radford et al., 2018)."):
+        failures.append("citation years wrongly split as metrics")
+    if len(claims.split_sentences("A result. \u2217 A footnote follows.")) != 2:
+        failures.append("footnote sentence boundary not split")
+    if len(claims.atoms(
+            "The proposed model is significantly faster because it uses a much "
+            "smaller attention window.")) != 2:
+        failures.append("causal clause not exposed as atoms")
+    if len(claims.atoms(
+            "BERTLARGE obtains a score of 80.5 on the official GLUE leaderboard, "
+            "compared to OpenAI GPT, which obtains 72.8 on the same benchmark.")) != 2:
+        failures.append("compared-to clause not exposed as atoms")
+    shared = claims.split_shared_predicate(
+        "BERTLARGE outperforms the authors' baseline ESIM+ELMo system by +27.1% "
+        "and OpenAI GPT by 8.3%.")
+    if len(shared) != 2 or "OpenAI GPT" not in shared[1][0]:
+        failures.append("shared-predicate split failed: %r" % (shared,))
+    validated = runner._normalize_agent_claims(
+        [{"text": "The device reaches 16 GHz.", "evidence": [{"quote": "reaches 16 GHz", "page": 1}]}],
+        "The device reaches 16 GHz at zero bias.")
+    if len(validated) != 1:
+        failures.append("agent claim quote validation failed")
+    if runner._normalize_agent_claims(
+            [{"text": "The device reaches 99 GHz.", "evidence": [{"quote": "reaches 99 GHz"}]}],
+            "The device reaches 16 GHz at zero bias."):
+        failures.append("agent claim with fabricated quote was accepted")
+    both = claims.split_both_respective(
+        "Both BERTBASE and BERTLARGE outperform all systems by a substantial margin, "
+        "obtaining 4.5% and 7.0% respective average accuracy improvement.")
+    if len(both) != 2 or "4.5%" not in both[0][0] or "7.0%" not in both[1][0]:
+        failures.append("Both-respective split failed: %r" % (both,))
+    numbered = claims.split_numbered_list(
+        "We replace the token with (1) the masked token 80% of the time "
+        "(2) a random token 10% of the time (3) the unchanged token 10% of the time.")
+    if len(numbered) != 3:
+        failures.append("numbered-list split failed: %r" % (numbered,))
+    if not claims.universal_audit(
+            "LoRA matches or exceeds the baseline on all three datasets: "
+            "73.4 WikiSQL, compared with 73.8 for full fine-tuning."):
+        failures.append("universal lower-value audit missed LoRA-style exception")
+    if not claims.universal_audit(
+            "LoRA matches or exceeds the baseline on all three datasets, "
+            "uses 3x lower GPU memory, and scores 73.4 compared with 73.8."):
+        failures.append("universal audit wrongly suppressed by unrelated 'lower'")
+    if claims.universal_audit("The model reaches 80.5% on GLUE."):
+        failures.append("universal audit flagged a normal numeric claim")
+    if claims.universal_audit(
+            "The paper claims all three datasets, but WikiSQL is lower: "
+            "73.4 compared with 73.8."):
+        failures.append("universal audit did not accept an explicit exception")
+    if not claims.reverse_exception_audit(
+            "The method matches or exceeds the baseline on all three datasets.",
+            "However, on WikiSQL the method is lower than the baseline."):
+        failures.append("reverse exception retrieval missed a contrast sentence")
 
     # 导出结构
     npub = runner.to_nanopubs(asg)

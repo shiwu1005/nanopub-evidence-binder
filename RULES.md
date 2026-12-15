@@ -104,7 +104,7 @@
 （`device`、`study`、`figure` 这类泛词不计）在 ±90 字符内同现，加 0.35 × 覆盖率。
 这条只用于把表格行与数值句排上来，不能替代语义分：试过"表格行直接提到第一位"，在当时那 34 条上召回从 0.94 掉到 0.76，
 已回退——表格行没有句法，硬提会抢走正文里的正确句子。默认向量分是字符 n-gram/词的 TF-IDF 余弦；
-配置 `EMBED_API_BASE` 后改用 embedding 余弦。混合权重沿用“纯向量在数字与符号上不可靠”的经验设定，
+显式选择 local/web embedding 后改用模型余弦。混合权重沿用“纯向量在数字与符号上不可靠”的经验设定，
 不是该数据集上的最优值。
 
 ## 5. 标定记录
@@ -901,13 +901,28 @@ poppler 的查找顺序（`caseio._find_poppler`）：PATH → 同名环境变�
 
 ## 2.6 复合断言的原子视图（2026-12-15）
 
-一条断言若是复合句（分号、`, and/but/while/whereas`、或裸 `and/but` 连接两个各自自足的句子），
+一条断言若是复合句（分号、`, and/but/while/whereas`、因果词、`compared to/with`、或裸 `and/but`
+连接两个各自自足的句子），
 `result.json` 里会多一个 `atoms` 字段：`[{text, start, end}]`，每段是**逐字子串**、带偏移，
 方便下游把"一句两个事实"再拆开看。切分只在"两边都自足"的位置进行；括号内、只带谓词的片段
 （`but better on 90M+ subsets`）和纯列举（`9M, 30M, and 90M`）都不切。
 主断言的判定不受影响（仍是逐字 supported）。
 
-实测（6 篇 120 条）：13 条带 `atoms`（共 26 段）；其余 107 条本来就是单句或没有可切的安全位置。
+实测（6 篇 120 条）：10 条带 `atoms`（共 20 段）；其余 110 条主要是已拆出的单句，或没有可切的安全位置。
+
+### 2.6.1 并列结果列表拆分（2026-12-15）
+
+像 BERT 摘要里的 `..., including pushing GLUE to 80.5%, MultiNLI to 86.7%, SQuAD v1.1 to 93.2
+and SQuAD v2.0 to 83.1`，现在会按括号外的逗号/`and` 拆成多条带共同前缀的候选断言；
+列表项必须含数字、不是纯引文年份，最多 4 项。每条保留 `atomic_of`、`split_by="including-list"`、
+`parts=[共同前缀, 列表项]`，证据仍回到原句/原 span。这样 `claims` 本身更接近单事实，
+而不只是多加一个 `atoms` 视图。
+因果词（`because/since/therefore/thus/hence/consequently`）和 `compared to/with` 也进入
+安全拆分；共享主语的并列对象/数值（`X outperforms A by ... and B by ...`、
+`we use A ... and B ...`）也进 `split_shared_predicate()`；`Both X and Y ... obtaining
+A% and B% respective ...` 进 `split_both_respective()`；`(1) A (2) B (3) C` 进
+`split_numbered_list()`；跨句脚注句界也切分。链式因果
+仍交给执行 Agent 的内部 overlay 复核。
 
 
 ## 2.7 最小充分证据（2026-12-15）
@@ -1003,9 +1018,9 @@ Reference 截断正常（"cut references from page 18"，附录保留）。结�
 ## 2.13 交付物一致性核对（2026-12-15）
 
 - 自检：`python tests/run_all.py` → **17/17**（units_logic 已并入 smoke；holdout_meta、pdf_edge 在内）
-- 提交包：**50 个文件 / 约 0.9MB**（以实测为准）；仓库 51 个（多一个 `.gitignore`，不入包）
+- 提交包：**50 个文件 / 约 1.0MB**（以实测为准）；仓库 51 个（多一个 `.gitignore`，不入包）
 - 文档里过期数字已一并改掉：EVIDENCE.md 的 16/16→17/17、mutation/bench/minimal 数字，
-  SUBMISSION.md 的 729KB→约 0.9MB、测试数 16/16→17/17；本轮新增 `BLIND-REVIEW.json`
+  SUBMISSION.md 的 729KB→约 1.0MB、测试数 16/16→17/17；本轮新增 `BLIND-REVIEW.json`
 - 文档引用的仓库路径全部核对存在（`tests/evaluation.json`、`tests/mutation.json` 是运行时产物，不入库）
 
 
@@ -1089,8 +1104,8 @@ require 1、propose 1、evaluate 1、null 19。
   **不去重、不拆原子、不做单位/极性/条件检查、不抽标题/作者、不产 minimal_span/SVO/relation_type/checks**；
 - 本技能：同一命令跑 `--mode extract --max-claims 20` 的结果。
 
-六篇 bench 实测（120 条）：篇均长度 216.4 → 186.7、含 and/while/but/whereas 83 → 74、近重复对 1 → 0、
-带 `minimal_span` 0 → 71、带主体/关系/类型 0 → 120（SVO 三字段齐全 97）、带 checks/confidence_basis 0 → 120。
+六篇 bench 实测（120 条）：篇均长度 216.4 → 162.0、含 and/while/but/whereas 83 → 52、近重复对 1 → 0、
+带 `minimal_span` 0 → 75、带主体/关系/类型 0 → 120（SVO 三字段齐全 97）、带 checks/confidence_basis 0 → 120。
 
 边界：句子基线是"句子倾倒式"近似，**不是平台的基础 Agent 对照**；后三项的 0 是定义使然，
 用时也不可比（技能还做 PDF 抽取、标题作者与判定）。结果表写在 `BENCH.md`。
@@ -1154,3 +1169,288 @@ require 1、propose 1、evaluate 1、null 19。
 实测（内置解析器，9 篇 PDF）：标题 8/9 正确（ReAct 留空，不再写错）；作者 9/9 正确
 （ViT 12、CLIP 12、LoRA 8、InstructGPT 20、ReAct 7、QLoRA 4、BERT 4、ResNet 4、BatchNorm 2）。
 pdftotext 路径不受影响（9/9 标题与作者都正确，见 §2.10–2.12）；内置解析器的正文抽取质量仍低于 poppler。
+
+## 2.25 输出契约优先与 Agent overlay（2026-12-15）
+
+针对"官方案例的 output_contract 形状未知、可能含翻译/嵌套字段"做的兼容层：
+
+- **契约形状**：支持字段名数组、字段对象数组、`fields` 嵌套、逗号分隔字符串、键值对象，
+  以及 JSON Schema（`properties`/`required`/`items`，含嵌套对象、数组元素字段、`required` 无
+  `properties` 的写法）。`case.json` 顶层找不到契约时会在嵌套对象里找；也支持从 `task.md`
+  的 fenced JSON 或明确的 must contain 句子里读取契约提示。
+- **写到哪里**：契约字段原样写到 `result.json` 顶层，同时保留 `outputs`（便于旧读取端）；
+  `case_id` 始终保留输入值；同名核心字段以契约为准，`papers`/`stats` 等内部字段受保护。
+  每个字段给不了时写 `outputs._not_produced`，并在 `contract_completeness` 与
+  `agent_guidance` 列出原因；不是静默丢字段。
+- **字段映射**：断言/证据/来源/答案/问题/摘要/状态/变更记录/质量检查/元数据/文件/约束/
+  scope/glossary/语言等按名字和类型填；`answer`/`answers`/`qa` 从问题回答视图取，
+  `assertions` 不混入问题行；`summary` 默认抽取式（不编造）；未知字段不猜。
+- **模型边界**：翻译/目标语言 answer/summary 由执行模型生成，并且翻译后必须复核：overlay 同时写
+  `translation` 与 `translation_review`；脚本检查目标语言、占位符、空值等结构条件，
+  并记录 `translation_review[]`。没有译文/复核时仍标 `status=partial`、
+  `agent_guidance.needs_agent`、`outputs` 里写 `__NEEDS_AGENT__` 或
+  `{"status":"needs_agent"}`；执行 Agent 把真实值写到 `/app/work/agent_fields.json` 后
+  用 `--agent-fields` 重跑（平台式 `--out /app/output` 下该文件存在且 `case_id` 匹配时也会自动合并），
+  overlay 支持顶层和嵌套路径，`case_id` 不会被覆盖。
+- **记录**：`status_reason`、`contract_completeness`、`change_records`、`task`、
+  `qa_answers`、`scope_reports`、`translation_review`、`tool_choice` 和问题 id 均已写入；
+  `task.md` 会被读，但不会被当成论文。scope/constraints 的页码/章节范围会实际过滤 span，
+  识别不了的写 warning。
+
+回归：`tests/platform_contract.py` 新增 official_shape、嵌套 `payload.translation`、
+overlay 补写、task.md 问题、pptx/xlsx/html 材料读取等场景；`tests/cjk.py` 新增中文问答。
+2026-12-15 复跑：`python tests/run_all.py` → 17/17；`tests/evaluate.py` 仍为
+n=72、precision 1.00、recall 0.97、accuracy 0.986。
+
+## 2.26 输入与问答的边界扩展（2026-12-15）
+
+- 材料格式：PDF/TXT/MD/DOCX 之外，新增 PPTX/XLSX/HTML 的纯标准库文本层读取；二进制无文本层
+  或读不出时明确报错；xlsx 按单元格文本行，不恢复合并单元格/列宽/公式几何。
+- 输入键：`material_path`、`materials`（列表/映射/带 `source_id`）、`materials` 为目录、
+  路径列表、字符串 `papers` 等；`case.json` 非法 JSON 时优先扫描同目录真实材料，显式空的
+  `papers: []`/`materials: []` 不再偷偷补扫。
+- 问题/任务：`questions/queries/tasks/items` 与 `claims/assertions` 分开读取并可同时存在；
+  task.md 的显式 Questions/Tasks/问题/任务 小节会解析；问题保留原 id（输入 id 优先，重复/缺省
+  才补 t01/q01）。
+- 混合模式：只有问题、没有显式 claims 时，仍从论文抽科学断言并另外回答问题；问题行带
+  `qid`，`assertions` 契约字段会过滤掉问题行，不让问答替代断言。
+- 问答：英文保持原覆盖/短语/focus 门槛并给 focus 命中加权；中文新增去疑问词后的 2-gram
+  匹配；翻译任务显式标记 `translation_needs_agent`；summarize/list/extract 等任务有抽取式
+  答案或明确的 insufficient，不编造。
+- 仍不做：OCR（扫描件只能告警/交接）、跨句推理、表格列对齐的完全还原、
+  无法识别的范围表达式（会写 warning 并保留原 span）。
+
+## 2.27 问答的本地向量重排（2026-12-15）
+
+为保持离线可复现，问答层新增纯标准库的本地 TF-IDF 向量，不联网、不调用模型：
+
+- 词表：英文用 `_qa_tokens` 去停用词，中文用去疑问词/虚词后的 2-gram；查询和候选句用同一套词表。
+- 向量：对本次问题通过过滤、且至少有一个词面命中的候选句建 TF-IDF（df 只在本问题候选中统计），
+  计算查询向量与句子向量的余弦；不读取外部语料，因此重复运行结果一致。
+- 排序：原分仍是 `0.55*实词覆盖 + 0.45*短语覆盖`，非数量型问题再加 `0.10*向量余弦`；
+  数量型问题（how many/how much/what percentage/多少…）不把向量加入主分，保留原来的数字覆盖排序。
+  这条保护是必要的：GPT-3"多少个参数"的候选中，向量更偏好同时提到 GPT-3 和参数、但数字为
+  125M–13B 的句子，若直接加分会把 175B 的答案句挤下去；数量型问题仍靠覆盖/数字与 focus。
+- 字段：`answer_question()` 返回 `vector`/`vector_mode`；默认是 `local-tfidf`。
+  显式选择 `NANOPUB_EMBED_BACKEND=local|web`（或 tool_choice.json）后，检索和问答改用模型向量，
+  标注为 `local-embedding` / `remote-embedding`；未选择时不调用外部模型。
+- 能力边界：本地 TF-IDF 仍是词面向量，不是语义 embedding。模型 embedding 能改善相似度，
+  但仍不能自动产生译文；翻译/目标语言回答由执行模型生成并复核。
+
+## 2.28 翻译模型与翻译后复核（2026-12-15）
+
+- **模型职责**：翻译不再停留为“等待补齐”的占位符。执行模型把译文写入 overlay，并同时写
+  `translation_review`（`{"ok": true, "issues": []}` 或逐字段复核列表）。
+- **脚本复核**：`audit_translations()` 对每个 translation 字段检查空值、占位符、
+  与原文完全相同、目标语言字符比例、过短文本；再合并模型复核结果。任何一项不通过都写
+  `translation_review[].passed=false`、`needs_agent` 和 `partial`，不假装通过。
+- **覆盖边界**：脚本不能判断译文语义是否忠实；语义复核由模型/人工负责。模型没有给
+  `translation_review` 时，脚本不会把“有译文”当成“已复核”，结果仍是 `partial`。
+- **回归**：`tests/platform_contract.py` 增加 official_shape_overlay（有复核 -> complete）
+  和 translation_review_required（缺复核 -> partial）。
+
+## 2.29 本地模型 embedding 与工具先询问（2026-12-15）
+
+- **默认**：检索/问答默认本地 TF-IDF（`local-tfidf`），不自动联网或调用本地模型。
+- **显式选择**：`NANOPUB_EMBED_BACKEND=local|web`、`--embedding-backend` 或
+  `/app/work/tool_choice.json` 的 `{"embedding":"local|web"}` 才会调用模型；
+  本地支持 OpenAI-compatible `/embeddings` 和 Ollama `/api/embeddings`，
+  远端沿用 `EMBED_API_BASE/KEY/MODEL`。
+- **先询问**：`SKILL.md` 和 `environment/resources.yaml` 都把策略写成 `ask_first`；
+  执行 Agent 必须先向用户确认“本地还是网页”，再写选择。脚本默认不越过用户选择，
+  结果写 `tool_choice` 记录策略与当前后端。
+- **失败回退**：选中的本地/远端服务不可用时保持 TF-IDF 并在 `retrieval_mode` 标注实际模式，
+  不把失败静默说成模型 embedding。
+- **平台工具**：`pdf-text-tool`/`ocr-tool` 等平台资源在 `environment/resources.yaml` 声明；
+  当前默认不自动调用，需要执行 Agent 在获得许可后使用。
+
+## 2.30 证据范围实际过滤（2026-12-15）
+
+- 从 `evidence_scope` / `evidence_range` / `scope` / `constraints` 合并范围文本。
+- 页码支持 `pages 2-3`、`第 2-3 页`、`前 N 页`；章节支持
+  abstract/introduction/methods/results/discussion/conclusion/references/title 及中文别名。
+  纯文本没有 section 字段时，按全文行首标题位置把 span 归到章节（只用于范围过滤）。
+- `"whole paper"`/`全文` 且没有限制词时不过滤；过滤、原文、任务要求相冲突时宁可保留并写
+  warning，不产出空结果。
+- 过滤发生在断言抽取、问答、检索之前；每篇论文写 `stats.scope_filter` 和顶层
+  `scope_reports`。`scope_filter` 含 `applied/filtered/kept_spans/total_spans/allowed_pages/allowed_sections`。
+  无法识别的范围表达式写 `scope_reports[].warning`，不假设已执行。
+- 已知边界：图表内部、`excluding references` 这类复杂表达式、未标注标题的首页摘要仍可能需人工；
+  这些写入文档，不伪装成已处理。
+
+## 2.31 论文 Q&A 行、任务问题与 overlay 后不确定性（2026-12-15）
+
+- **问题行判定**：`_is_question_row()` 先看 `qid`/`question_kind`；论文抽出的行有 `source_span`，
+  其中以 `Question:`/`Answer:`/`Q:`/`A:` 开头的是论文自己的 Q&A 段落，仍作为论文内容（claim）；
+  没有 `source_span` 的疑问句才按任务问题处理。
+- **统计口径**：`uncertainty.by_status`、`checks.claims_*`、`stats.claims` 只数非问题断言；
+  `papers[].claims` 仍保留问题行供回答和溯源；`qa_answers` 只含真正的问题式回答。
+- **overlay 后**：`unresolved`/`needs_human` 在 overlay 合并后重算；已被 `answers`/`translation`
+  回答的问题不再算未解决；只有仍无回答的问题才追加到 `unresolved`（`status=unresolved_question`）。
+- **回归**：`tests/smoke.py` 增加论文 `Answer:` 行/任务问题判定；`tests/platform_contract.py`
+  检查 overlay 后的回答不再出现在 `uncertainty.unresolved`。
+- **报告同步**：`report_md()` 只渲染非问题断言行；问题行单独注明数量并指向
+  `result.json.answers`，不再显示会误导的“3 / 23 条需人工复核”。
+- **版本年份**：arXiv 行带 `v2 [cs.CL] 24 May 2019` 这类日期时，优先用日期年份；
+  无日期才退回 arXiv ID 的 YY。BERT v2 现在写 2019。
+- **首遍问答**：问答通用词（`counts`/`claimed` 等）不再主导 focus；BERT 的 Q1/Q2 在第一遍
+  即可确定性命中，减少 overlay 第二遍的字段（翻译仍由执行模型生成）。
+- **工具选择**：执行 Agent 必须先询问用户 embedding 选 `tfidf/local/web`；
+  `tool_choice.json` 只支持 embedding 选择，选择写入 `result.json.tool_choice`。
+  翻译固定由 `executing-agent`（执行模型）完成；已移除没有实现调用的
+  `translation` local/web 死选项，避免使用者误以为脚本会自动翻译。
+- **内部多轮/单一交付**：执行 Agent 可在 `/app/work` 内反复抽取、回答、翻译、盲评、修正；
+  中间 `partial`/draft 不写 `/app/output`、不向用户展示；最终只交付通过检查的
+  `status=complete` 结果。平台允许时可另开子智能体做独立复核；不允许时执行模型自审并说明。
+- **共享主语/因果/跨句原子化**：规则层只做安全拆分（分号、并列、转折、因果词、列表、
+  `compared to`）；共享主语/谓语、因果链、跨句合并、`Both X and Y` 等由执行 Agent 在内部
+  重写为原子 `claims` 并写入 overlay。overlay claims 必须有原文证据；最终合同 `claims`
+   使用重写结果；单篇案例中 `papers[].claims` 同时替换并重算统计，原始抽取仍在脚本日志/证据链可追。
+- **overlay claims 校验**：`claims`/`assertions` overlay 现在会逐条检查 `text` 和
+  `evidence.quote` 是否能归一化后在原文命中；不命中的 claim 丢弃。采用后直接替换
+  `papers[0].claims`（问题行保留）并重算 papers/stats/uncertainty；多篇案例不替换 papers。
+- **背景/引文降权**：引文惩罚 0.8×（上限 3）和 Introduction 惩罚 0.6 会压低“相关工作/引用堆叠”
+  背景句；BERT 的 2 条背景/引用 regex compound 已不再进入最终 20 条，最终 20/20 supported。
+- **全称结论核对**：回答 `matches or exceeds all datasets`、`always`、`all tasks` 这类全称结论时，
+  必须逐项核对对应表格/段落；出现例外（如 LoRA 4.7M WikiSQL 低于 full fine-tuning）要显式写出，
+  不能把摘要的全称句原样当成本文结论。
+- **内容红队**：回答/翻译草稿完成后由独立 reviewer（或执行模型自审）尝试反驳全称、表格逐行值、
+  单位/口径、主体/方向；issue 写 `/app/work/content_review.json` 后修正再重跑。
+  `result.json.content_audit.severity=high` 且未处理时，`status` 会降为 `partial`；
+  `content_review.reviewed` 可按 field/type 接受误报；warning 只提示，不改状态。
+- **反向/表格检索**：没有明确数值对时，原文中的转折/更低语义句会进入
+  `reverse_exception_candidate`；答案涉及页的表格行会进入
+  `universal_table_lower_value`。两者是复核入口，不自动判错。
+- **覆盖复核**：除过度概括外，还要检查相关平行口径、主表所有行、模型规模/数据子集消融、
+  表注/脚注、部署限制和方法限制；reviewer 要指出“别人已答出的相关细节”是否被漏掉。
+  该检查目前是 Agent 流程，`content_audit` 尚不能自动发现沉默遗漏。
+
+
+---
+
+# 附录：文献形态与覆盖状态
+
+这份清单用来回答两个问题：读文献时会碰到哪些形态，以及本技能现在能不能处理。
+"状态"只有三档：**已覆盖**（有规则且有测试）、**部分**（能跑但会失真或有已知失效）、
+**未覆盖**（没有对应处理，结果是漏检或误判）。列出的每一条都能对应到 `RULES.md` 的某节或某个测试脚本。
+
+## 一、文档形态与摄取
+
+| # | 情况 | 具体例子 | 当前处理 | 状态 |
+|---|---|---|---|---|
+| 0 | Word 文档 | `.docx` 投稿原稿 | 标准库读 `word/document.xml`，段落逐行还原；单元格各成一行 | 已覆盖（表格列对齐仍靠 x 坐标，docx 内部无坐标，故表格只按行读） |
+| 1 | 单栏论文 | 常规 arXiv 排版 | 按阅读顺序切块 | 已覆盖 |
+| 2 | 双栏论文 | Nature Photonics | `pdftotext` 默认模式；`-layout` 会跨栏拼接，已禁用 | 已覆盖 |
+| 3 | 三栏及以上 | 部分会议模板 | 同双栏，靠默认模式 | 部分 |
+| 4 | 句子跨页 | 段落末尾在页脚续写 | 分页符处断块，句子被切成两段 | 部分 |
+| 5 | 句子跨栏 | 双栏中长句接排 | 默认模式一般正确，无校验 | 部分 |
+| 6 | 表格 | 参数表、结果表 | 数字密集块切 14 词窗口，检索按数字覆盖加权 | 部分（无表头，无法证明"96 是层数"） |
+| 7 | 跨页表格 | 长表续页 | 表头页取列中心，续页数据行按横向对齐绑定；只抬到弱支持并标人工复核（续页无行标签，无法逐行确认） | 部分 |
+| 8 | 合并单元格 | 一列跨两列（`ViT-L/16` 覆盖两列） | 行绑定可用（同行标签+数值）、型号缩写可唯一还原（`ViT-H/14`→`ViT-Huge`）；真正跨列的合并表头仍需表格线，列聚类给出错误关联后放弃 | 部分覆盖 |
+| 9 | 图注 | `Fig. 2: bandwidth 16 GHz` | 当作正文，数字可被检索到 | 部分（可能抢占正文证据） |
+| 10 | 图内文字 | 坐标轴、图例 | 纯文本拿不到像素读数；证据句只是「如图 N 所示」或证据本身是图注时，降为弱支持并提问；图注内的数值能读到但不作正文依据 | 部分 |
+| 11 | 行内公式 | `$R = V/I$` | 符号比例过滤 | 部分 |
+| 12 | 独立公式与编号 | `(3)`、多行对齐 | 通常被过滤，偶有碎片进入 | 部分 |
+| 13 | 上标丢失 | `s⁻¹ → s21`、`W⁻¹ → W21` | 归一成 `Gbit/s`、`mA/W` 后再解析 | 部分（只在单位位置生效） |
+| 14 | 希腊字母丢失 | `μm → mm` | 单位层按"同数值放行"，数值不同不放行 | 部分（真 μ/m 混用抓不到） |
+| 15 | 连字符断行 | `photo-\ndetector` | 合并为 `photodetector`，复合词保留连字符 | 已覆盖 |
+| 16 | 参考文献区 | 作者-年份列表、DOI 列表 | 标题跳过 + 文末连续条目截断（≥6 条且在 55% 之后） | 已覆盖 |
+| 17 | 脚注与致谢 | 资助信息、通讯作者 | 当作正文，可能被抽成断言 | 部分 |
+| 18 | 补充材料 | SI 表格、额外实验 | 检测到引用即告警"SI 未解析"，不读取内容 | 部分 |
+| 19 | 扫描件（无文字层） | 老论文、影印版 | 检测到"几乎无文字"并告警，不含 OCR | 部分（只报告，不修复） |
+| 20 | 加密或权限受限 PDF | 出版社 DRM | `pdftotext` 失败 → 记 `warnings` 并跳过 | 部分 |
+| 21 | 英文 | 主流期刊 | 主语料 | 已覆盖 |
+| 22 | 中文 | 中文期刊、学位论文 | 句切、长度、谓词、二字同现均已适配 | 部分（只有自造样本，无真实中文论文） |
+| 23 | 中英混排 | 中文论文夹英文术语 | 两套规则同时生效 | 部分 |
+| 24 | 其他语种 | 日、德、法 | 中文：切句、量名锚点、数值单位检查（真实摘要 5/5）；德语小数逗号（0,965）、日语全角句号可跑通数值绑定；句法与抽取仍以英中为主 | 部分 |
+| 25 | 预印本与正式版差异 | arXiv v1 vs v7 | 记录版本号（`version` 字段） | 部分（不比对差异） |
+| 26 | 综述与学位论文 | 结构松散、引用密集 | 按普通文本处理，无特殊适配 | 部分 |
+| 27 | 专利、标准、技术报告 | 编号式段落 | 无适配 | 未覆盖 |
+
+## 二、断言内容类型
+
+| # | 情况 | 具体例子 | 当前处理 | 状态 |
+|---|---|---|---|---|
+| 28 | 点值 | `responsivity 6.1 mA/W` | 数值+单位比对 | 已覆盖 |
+| 29 | 区间 | `12–16 GHz` | 解析成区间，按包含判定 | 已覆盖 |
+| 30 | 误差写法 | `16±2 GHz` | 同上 | 已覆盖 |
+| 31 | 近似与上下界 | `~0.2 μm`、`<10 ps`、`up to 300 nm` | `~` 已支持；`<`、`up to` 未识别 | 部分 |
+| 32 | 单位换算 | `16000 MHz` ≡ `16 GHz` | 折算到基准量纲，容差 1% | 已覆盖 |
+| 33 | 科学计数法 | `3 × 10⁸ m/s`、`1.5e-3 A` | 先折算成普通数值再解析单位 | 已覆盖 |
+| 34 | 复合单位 | `W/cm²`、`A·W⁻¹·cm⁻²` | `W/cm²`、`mW/cm²`、`A/cm²`、`Ω·cm` 已支持；三重复合未支持 | 部分 |
+| 35 | 分贝与百分比 | `15 dB`、`38%` | `dB` 无量纲比较；百分比按数字 | 部分 |
+| 36 | 量级词 | `175 billion parameters` | 并入单位比较 | 已覆盖 |
+| 37 | 比较型 | `faster than`、`2× improvement` | 方向词判定；倍数关系不解析 | 部分 |
+| 38 | 因果与机制 | `because`、`due to`、`leads to` | 无判定 | 未覆盖 |
+| 39 | 否定与限定 | `not`、`only when`、`in vitro` | 否定极性检查；限定条件不抽取 | 部分 |
+| 40 | 适用范围 | 温度、偏压、样本量 | 带数值的条件同句核对，缺则降级；无数值条件不判 | 部分 |
+| 41 | 缩写首次定义 | `MGM (metal–graphene–metal)` | 作为普通术语，无定义链 | 未覆盖 |
+| 42 | 方法与参数 | `training steps 300,000` | 可被抽为断言 | 部分（未区分为方法描述） |
+| 43 | 统计量 | `p < 0.05`、`95% CI`、`n = 12` | 数字层面可比，无统计语义 | 部分 |
+| 44 | 趋势描述 | `increases with temperature` | 无方向建模（只有比较词） | 未覆盖 |
+| 45 | 极值与首次 | `first demonstration`、`highest reported` | 无检查，也不查证 | 未覆盖 |
+| 46 | 引用他人工作 | `X et al. showed that…` | 打 `attributed` 标记，不据此判冲突 | 部分 |
+| 47 | 只在图或 SI 中的事实 | 图中曲线、SI 表格 | 取不到 | 未覆盖 |
+| 48 | 跨论文组合断言 | `A 的结论与 B 的方法结合` | 多论文案例支持，但不做跨论文核验 | 未覆盖 |
+| 49 | 时间与版本限定 | `as of 2020`、`in the 2019 release` | 不解析 | 未覆盖 |
+| 50 | 否定结果 | `no significant effect`、`failed to` | 否定检查可部分覆盖 | 部分 |
+| 51 | 局限与未来工作 | `we did not evaluate…` | 可能被抽成断言，未降权 | 部分 |
+
+## 三、判定结果与不确定性
+
+| # | 情况 | 当前处理 | 状态 |
+|---|---|---|---|
+| 52 | 逐字支持 | `supported` + 句级引文 | 已覆盖 |
+| 53 | 改写/换单位支持 | 数字等价 + 词面放宽 | 已覆盖 |
+| 54 | 部分支持（数值对、条件缺） | 归入 `weak_support` | 部分（不区分缺的是条件还是粒度） |
+| 55 | 数值冲突 | `numeric_mismatch` | 已覆盖 |
+| 56 | 单位冲突 | `unit_mismatch` | 已覆盖 |
+| 57 | 对象冲突 | `entity_mismatch`（含同族替换、只在列举中出现） | 部分（词典外对象抓不到） |
+| 58 | 方向反转 | `direction_conflict` | 已覆盖 |
+| 59 | 否定极性 | `polarity_conflict` | 已覆盖 |
+| 60 | 找不到 | `insufficient` | 已覆盖 |
+| 61 | 歧义（多句共同支撑、代词指代） | 只取单句作证据 | 未覆盖 |
+| 62 | 结论过时（新版修订） | 不比对版本 | 未覆盖 |
+| 63 | 不可判定（作者未给数据） | 与"找不到"同处理 | 部分 |
+
+## 四、工程与运行
+
+| # | 情况 | 当前处理 | 状态 |
+|---|---|---|---|
+| 64 | 超长文档（600+ 句组） | 实测 768 单元约 1 秒 | 已覆盖 |
+| 65 | 多论文同案例 | 独立结果、按论文断言、ID 唯一 | 已覆盖 |
+| 66 | 批量（5–10 篇） | 未压测 | 未覆盖 |
+| 67 | 编码（BOM、GBK、UTF-16） | 读入用 `utf-8-sig`，UTF-8 BOM 会被剥掉（2026-12-13 修）；GBK/UTF-16 未测 | 部分 |
+| 68 | 空文件、损坏文件 | 退出码 0 + 告警 | 已覆盖 |
+| 69 | 输出体积 | GPT-3 全文的 spans 文件 334 KB（753 个单元），未压缩 | 部分 |
+
+## 五、优先级最高但尚未覆盖的六类
+
+1. **脚注与致谢**（#17）：正文中段的行内脚注仍会被当正文，可能抽成断言。
+2. **图内文字与 SI 内容**（#10、#18、#47）：取不到，只会告警。
+3. **三重复合单位**（#34）：`A·W⁻¹·cm⁻²` 这类仍不支持。
+4. **跨查询歧义**（#61）：多句共同支撑、代词指代没有处理。
+5. **批量与编码**（#66、#67）：5–10 篇批量未压测，GBK/UTF-16 未测。
+6. **其他语种**（#24）：非中英论文无规则。
+
+## 六、统计口径
+
+条目不重复计数：文档形态 28 条、断言内容类型 24 条、判定与不确定性 12 条、工程与运行 6 条、
+本轮新发现 4 条，共 74 条。其中"已覆盖"26 条、"部分"37 条、"未覆盖"11 条
+（用脚本逐行统计最后"状态"列，不是估计；本节之前的版本写过 69 / 21 / 33 / 15 与 72 / 23 / 38 / 11，
+都与逐行统计对不上，已按实测改）。
+这个分布不是评测结果，只说明能力边界；具体准确率运行 `python tests/evaluate.py` 得到（72 条人工标注，输出 `tests/evaluation.json`）。
+
+## 七、本轮新发现（2026-12-13 接手者补记）
+
+拿两篇没参与开发的 arXiv PDF（Mistral 7B 2310.06825、DPO 2305.18290）跑 `extract`，暴露两条：
+
+| # | 情况 | 具体例子 | 当前处理 | 状态 |
+|---|---|---|---|---|
+| 70 | 首页 arXiv 分类戳/日期行被当成标题 | 标题抽成 `[cs.CL]`、`[cs.LG]` | 标题候选里剔除分类戳、投递日期、状态行（`Preprint`/`Under review`）；两篇复跑后标题正确（`Mistral 7B`、`Direct Preference Optimization:`） | 已覆盖 |
+| 71 | 附录内嵌的数据样本被抽成断言 | `SUBREDDIT: …`、`TITLE: …`、附录里的示例段落 | 文献区之后的块标 `back_matter`，抽取跳过、检索保留；全大写字段名开头的行另拦一道。DPO 复跑后 12 条断言全部来自正文 | 已覆盖 |
+| 72 | 图注/表注、目录行、表格行被抽成断言 | `Figure 4: …`、`39 7 Related Work …`、`47 27 13 …` | 图注按"编号+冒号/句点/破折号"识别并整块跳过；目录行按裸数字节律识别；连续 3 个纯数字视为表格行。三条都有回归测试，且验证过"关掉闸门就漏" | 已覆盖 |
+| 73 | 文献区在无 poppler 时截不掉 | 同号加粗的 `References` 标题量不出字号，文献条目留在正文里被抽成断言 | 补纯文本判据：末尾 45% 里独占一行的 `References/Bibliography`，其后到附录标题之间整段删除，分页符按原数量补回 | 已覆盖 |
+
+同一轮还修掉一条：`In Proceedings of …` 这类条目原来会漏进断言集——判"像引文"的那条规则先查谓语，
+而 `Performance`/`Computing` 被误当成谓语，于是判否。现在会议/期刊名开头的句子直接算引文。

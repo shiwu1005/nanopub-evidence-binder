@@ -6,10 +6,18 @@
 把论文结论拆成可判真假的断言，为每条断言绑定最小证据片段与锚点，导出可机器读取的
 Nanopublication 四段式。面向"读论文时无法核验哪一句有原文支撑"的问题。
 
-- 输入：PDF / Word（`.docx`）/ 纯文本 / 平台给出的 `case.json`（字段名容错）
+- 输入：PDF / `.docx` / `.pptx` / `.xlsx` / HTML / 纯文本 / 平台给出的 `case.json`（字段名容错）；
+  `task.md` 会被读作任务来源，不当论文
 - 两种模式：`extract`（从论文自身抽断言）与 `assign`（校验外部断言）
+- 契约优先：`output_contract` 字段（支持嵌套 JSON Schema）同时写到 `result.json` 顶层与 `outputs`；
+  模型字段（翻译等）用 `--agent-fields` overlay 补写，未补写会明确标 `needs_agent`/`partial`
+- 问答：候选句用本地 TF-IDF 向量（英文词 + 中文 2-gram，零依赖、不出网）重排；
+  `checks.qa_vector_mode=local-tfidf`，是词面向量；显式选择 local/web embedding 时改用模型向量。
+- 翻译：执行模型生成译文并写 `translation_review`；脚本复核目标语言/占位符/空值。
+- 证据范围：`evidence_scope` 的页码/章节范围实际过滤断言与问答；识别不了的写 warning。
+- 工具：默认不自动调用模型/网络；需要本地/网页模型时先询问用户并显式选择。
 - 判定：数字、单位、型号、比较方向、否定极性五类检查，状态词表见 `RULES.md`
-- 不调用模型、无随机项：同一输入三次运行结果逐字节一致
+- 默认不调用模型、无随机项：同一输入三次运行结果逐字节一致；模型/外部工具必须显式选择
 - 中英文都支持；单篇论文（GPT-3 全文 753 个单元）处理约 1 秒
 
 ## 快速开始
@@ -17,6 +25,7 @@ Nanopublication 四段式。面向"读论文时无法核验哪一句有原文支
 ```bash
 python scripts/run.py --text paper.txt --paper-id arXiv:1706.03762 --out out/
 python scripts/run.py --input /input --out /app/output        # 平台式调用
+python scripts/run.py --input /input --out /app/output --agent-fields work/agent_fields.json  # 补写翻译/答案
 python scripts/run.py --text paper.pdf --claims claims.txt --out out/   # 断言校验
 python scripts/run.py --corpus papers/ --out out/                       # 一批论文，看每篇的支撑率
 python scripts/run.py --corpus papers/ --claims claims.txt --out out/   # 一批论文，看哪条断言能找到依据
@@ -24,6 +33,8 @@ python scripts/run.py --corpus papers/ --claims claims.txt --out out/   # 一批
 
 输出：`result.json`（断言与证据，含 `subject`/`relation`/`object`/`relation_type`、`checks.too_broad`、`answers` / `atoms` / `evidence[].minimal_span`）、`nanopubs.jsonld`（四段式）、`report.md`（人读复核表）、
 `spans-*.jsonl`（带锚点的句组）；批量模式输出 `corpus.md`（表格）与 `corpus.json`（机器读）。
+`result.json` 另有 `status_reason`、`qa_answers`、`questions`、`task`、`change_records`、
+`contract_completeness`、`agent_guidance`，以及按案例契约填出的顶层字段。
 每条判定附 `explain` 理由链（哪条规则触发、数值与词面重合各是多少），可直接贴进复核意见。
 
 ## 自检
@@ -57,6 +68,7 @@ python tests/run_all.py        # 一次跑完全部自检
 | 路径 | 内容 |
 |---|---|
 | `SKILL.md` | 用途、输入、模式、输出、运行方式 |
+| `environment/resources.yaml` | 资源入口：入口脚本、随包文件、运行时、I/O、工具先询问策略与包约束 |
 | `RULES.md` | 切分与判定规则、阈值、标定记录、失效模式 |
 | `SUBMISSION.md` | 作品说明（好任务/好作品/好效果）、已知缺口、版本与维护 |
 | `BLIND-REVIEW.json` | 20 条独立上下文模型盲评的原始记录（非人工） |
@@ -109,7 +121,10 @@ python tests/run_all.py        # 一次跑完全部自检
 ## 已知限制
 
 表格只做数字窗口、不做列对齐；断言主语与引文列举对象不同的情况判不出冲突；
-`extract` 模式的 `supported` 只表示逐字落地，不表示结论在科学上成立。详见 `RULES.md` §6。
+`extract` 模式的 `supported` 只表示逐字落地，不表示结论在科学上成立。
+翻译/目标语言答案需要执行 Agent 用 `--agent-fields` 补写并写 `translation_review`；
+语义忠实度仍需模型/人工复核。`evidence_scope` 的页码/章节范围已实际过滤，复杂表达式会写警告；
+扫描件不内置 OCR。详见 `RULES.md` §6 与 `SKILL.md` 的已知边界。
 
 ## 许可
 

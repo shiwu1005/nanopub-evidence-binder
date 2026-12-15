@@ -14,15 +14,36 @@ import re
 import shutil
 import subprocess
 
-TEXT_KEYS = ("text", "content", "body", "full_text", "paper_text", "raw_text")
-PATH_KEYS = ("path", "file", "file_path", "pdf", "source", "paper_path", "document")
-ID_KEYS = ("id", "paper_id", "doi", "arxiv_id", "doc_id", "identifier")
+TEXT_KEYS = ("text", "content", "body", "full_text", "paper_text", "raw_text",
+             "material_text", "passage", "abstract", "excerpt", "document_text")
+PATH_KEYS = ("path", "file", "file_path", "pdf", "source", "paper_path", "document",
+             "material_path", "pdf_path", "doc_path", "filepath", "input_path",
+             "source_path", "local_path", "attachment")
+ID_KEYS = ("id", "paper_id", "source_id", "doi", "arxiv_id", "doc_id", "identifier")
 TITLE_KEYS = ("title", "name", "paper_title")
 CLAIM_KEYS = ("claims", "assertions", "questions", "statements", "queries", "items")
-LIST_KEYS = ("papers", "documents", "docs", "inputs", "files", "sources")
+LIST_KEYS = ("papers", "documents", "docs", "inputs", "files", "sources",
+             "materials", "attachments", "assets")
+
+# case.json 里"问题/任务"的键；和"待核验断言"分开，二者可以同时出现。
+QUESTION_LIST_KEYS = ("questions", "queries", "tasks", "task_questions", "items",
+                      "question_list", "question_set")
+CLAIM_LIST_KEYS = ("claims", "assertions", "statements", "claim_list", "findings")
+QUESTION_TEXT_KEYS = ("question", "q", "prompt", "ask", "text")
+QUESTION_ID_KEYS = ("id", "qid", "question_id", "q_id", "name", "task_id")
+CONSTRAINT_KEYS = ("constraints", "input_constraints", "rules", "requirements")
+SCOPE_KEYS = ("evidence_scope", "evidence_range", "grading_scope", "scope",
+              "evidence_scope_note")
+LANG_KEYS = ("language", "lang", "source_language", "target_language", "target_lang",
+             "source_lang", "locale")
+READABLE_EXTS = (".pdf", ".txt", ".md", ".docx", ".pptx", ".xlsx", ".html", ".htm",
+                 ".csv", ".tsv")
 
 DOI_RE = re.compile(r"\b10\.\d{4,9}/[-._;()/:A-Za-z0-9]+")
 ARXIV_RE = re.compile(r"arXiv:\s*(\d{4}\.\d{4,5})(v\d+)?", re.I)
+ARXIV_DATE_RE = re.compile(
+    r"\b\d{1,2}\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+"
+    r"((?:19|20)\d{2})\b", re.I)
 YEAR_RE = re.compile(r"(?:©|\(c\)|copyright|published|received|accepted)[^\d]{0,40}((?:19|20)\d{2})", re.I)
 ANY_YEAR = re.compile(r"\b((?:19|20)\d{2})\b")
 
@@ -93,6 +114,97 @@ def read_docx(path):
     return text
 
 
+def read_pptx(path):
+    """pptx 也是 zip+XML：按 slideN.xml 顺序取 `<a:t>`，不引入 python-pptx。"""
+    import html
+    import zipfile
+    with zipfile.ZipFile(path) as z:
+        names = [n for n in z.namelist()
+                 if re.match(r"ppt/slides/slide\d+\.xml$", n)]
+    if not names:
+        raise RuntimeError("pptx has no ppt/slides/slide*.xml")
+
+    def num(n):
+        m = re.search(r"slide(\d+)\.xml$", n)
+        return int(m.group(1)) if m else 0
+
+    out = []
+    with zipfile.ZipFile(path) as z:
+        for n in sorted(names, key=num):
+            xml = z.read(n).decode("utf-8", "replace")
+            pieces = [html.unescape(t) for t in
+                      re.findall(r"<a:t[^>]*>(.*?)</a:t>", xml, re.S)]
+            line = re.sub(r"\s+", " ", " ".join(pieces)).strip()
+            if line:
+                out.append("## Slide %d\n%s" % (num(n), line))
+    return "\n\n".join(out)
+
+
+def read_xlsx(path):
+    """xlsx 用标准库读 sharedStrings 与 sheet XML，按行输出制表符分隔文本。
+
+    只做"文本层"取数：合并单元格、公式缓存值和列宽不解释；下游以原文回查为准。
+    """
+    import html
+    import zipfile
+    with zipfile.ZipFile(path) as z:
+        names = set(z.namelist())
+        shared = []
+        if "xl/sharedStrings.xml" in names:
+            xml = z.read("xl/sharedStrings.xml").decode("utf-8", "replace")
+            for si in re.findall(r"<si[ >].*?</si>", xml, re.S):
+                texts = [html.unescape(t) for t in
+                         re.findall(r"<t[^>]*>(.*?)</t>", si, re.S)]
+                shared.append("".join(texts))
+        sheets = sorted(n for n in names if re.match(r"xl/worksheets/sheet\d+\.xml$", n))
+        if not sheets:
+            raise RuntimeError("xlsx has no xl/worksheets/sheet*.xml")
+        out = []
+        for n in sheets:
+            xml = z.read(n).decode("utf-8", "replace")
+            lines = []
+            for row in re.findall(r"<row[ >].*?</row>", xml, re.S):
+                vals = []
+                for c in re.findall(r"<c[ >].*?</c>", row, re.S):
+                    vm = re.search(r"<v[^>]*>(.*?)</v>", c, re.S)
+                    v = html.unescape(vm.group(1)) if vm else ""
+                    if 't="s"' in c and v.isdigit():
+                        v = shared[int(v)] if int(v) < len(shared) else ""
+                    elif 't="inlineStr"' in c:
+                        v = "".join(html.unescape(t) for t in
+                                    re.findall(r"<t[^>]*>(.*?)</t>", c, re.S))
+                    vals.append(v.strip())
+                while vals and not vals[-1]:
+                    vals.pop()
+                if vals:
+                    lines.append("\t".join(vals))
+            if lines:
+                out.append("## %s\n%s" % (n.rsplit("/", 1)[-1], "\n".join(lines)))
+    return "\n\n".join(out)
+
+
+def read_html(path):
+    """html 取可见文本：去掉 script/style/标签，保留块级换行。"""
+    import html
+    with open(path, "r", encoding="utf-8-sig", errors="replace") as fh:
+        raw = fh.read()
+    raw = re.sub(r"(?is)<(script|style)[^>]*>.*?</\1>", " ", raw)
+    raw = re.sub(r"(?i)<br\s*/?>|</p>|</div>|</li>|</h[1-6]>", "\n", raw)
+    raw = re.sub(r"(?s)<[^>]+>", " ", raw)
+    raw = html.unescape(raw)
+    lines = [re.sub(r"[ \t]+", " ", l).strip() for l in raw.splitlines()]
+    return "\n".join(l for l in lines if l)
+
+
+def _read_plain(path):
+    """读文本文件；带 NUL 或明显不可解码的二进制不当文本读，直接报错。"""
+    with open(path, "rb") as fh:
+        data = fh.read()
+    if b"\x00" in data[:4096]:
+        raise RuntimeError("binary file without a text layer: %s" % os.path.basename(path))
+    return data.decode("utf-8-sig", "replace")
+
+
 def read_text_with_source(path, layout=False):
     """PDF 走三层：pdftotext → 内置解析 → 明确报错。返回值第二项说明用了哪一层。
 
@@ -102,9 +214,14 @@ def read_text_with_source(path, layout=False):
     ext = os.path.splitext(path)[1].lower()
     if ext == ".docx":
         return read_docx(path), "docx"
+    if ext == ".pptx":
+        return read_pptx(path), "pptx"
+    if ext == ".xlsx":
+        return read_xlsx(path), "xlsx"
+    if ext in (".html", ".htm"):
+        return read_html(path), "html"
     if ext != ".pdf":
-        with open(path, "r", encoding="utf-8-sig", errors="replace") as fh:
-            return fh.read(), "text"
+        return _read_plain(path), "text"
     want = (os.environ.get("NANOPUB_PDF_LAYER") or "auto").strip().lower()
     first = RuntimeError("pdftotext disabled by NANOPUB_PDF_LAYER=builtin")
     if want != "builtin":
@@ -138,10 +255,15 @@ def read_text_any(path, layout=False):
     ext = os.path.splitext(path)[1].lower()
     if ext == ".docx":
         return read_docx(path)
+    if ext == ".pptx":
+        return read_pptx(path)
+    if ext == ".xlsx":
+        return read_xlsx(path)
+    if ext in (".html", ".htm"):
+        return read_html(path)
     if ext == ".pdf":
         return pdftotext(path, layout=layout)
-    with open(path, "r", encoding="utf-8-sig", errors="replace") as fh:
-        return fh.read()
+    return _read_plain(path)
 
 
 def text_quality(text):
@@ -540,7 +662,10 @@ def paper_meta(text, given=None):
         if not meta["version"]:
             meta["version"] = (m.group(2) or "").lstrip("v") or None
         if not meta["year"]:
-            meta["year"] = str(2000 + int(m.group(1)[:2]))
+            # arXiv 行常带版本日期（... v2 [cs.CL] 24 May 2019）；优先用这个，
+            # 否则才退回 arXiv ID 的 YY（1810 → 2018，可能与当前版本年份不同）。
+            dm = ARXIV_DATE_RE.search(head[m.start():m.start() + 300])
+            meta["year"] = dm.group(1) if dm else str(2000 + int(m.group(1)[:2]))
         inferred = True
 
     if not meta["year"]:
@@ -864,6 +989,246 @@ def _normalize_claims(raw):
     return out
 
 
+_QUESTION_START = re.compile(
+    r"^\s*(?:please\s+)?(?:what|which|how|when|where|who|why|whether|does|do|did|"
+    r"is|are|was|were|can|could|should|will|would|has|have|had|"
+    r"summari[sz]e|list|extract|identify|describe|explain|compare|translate|"
+    r"verify|check|determine|report|give|provide|answer|write|find|state|"
+    r"calculate|compute|discuss|critique|elaborate|respond|read\s+and)\b", re.I)
+
+
+def _looks_like_question(text):
+    t = str(text or "").strip()
+    if not t:
+        return False
+    if t.endswith("?") or t.endswith("？"):
+        return True
+    if _QUESTION_START.match(t):
+        return True
+    return bool(re.match(r"^(?:请)?(?:什么|如何|怎么|是否|哪|谁|何时|为什么|"
+                         r"总结|概括|列出|提取|识别|描述|解释|比较|翻译|核验|检查|"
+                         r"判断|回答|写出|给出|说明|找出|计算|分析|评价|讨论)", t))
+
+
+def _question_item(item, idx, prefix="q"):
+    if isinstance(item, str):
+        text = item.strip()
+        return {"id": "%s%02d" % (prefix, idx), "question": text,
+                "options": [], "kind": "question"} if text else None
+    if not isinstance(item, dict):
+        return None
+    text = ""
+    for k in QUESTION_TEXT_KEYS + TEXT_KEYS:
+        v = item.get(k)
+        if isinstance(v, str) and v.strip():
+            text = v.strip()
+            break
+    if not text:
+        return None
+    qid = ""
+    for k in QUESTION_ID_KEYS:
+        v = item.get(k)
+        if isinstance(v, (str, int)) and str(v).strip():
+            qid = str(v).strip()
+            break
+    opts = item.get("options") or item.get("choices") or item.get("candidates") or []
+    if isinstance(opts, dict):
+        opts = list(opts.values())
+    if not isinstance(opts, list):
+        opts = []
+    return {"id": qid or "%s%02d" % (prefix, idx), "question": text,
+            "options": [str(x) for x in opts], "kind": "task"}
+
+
+def _question_items(raw, prefix="q"):
+    """把任意形状的问题/任务列表摊成 [{id, question, options, kind}]。"""
+    out = []
+    if raw is None:
+        return out
+    if isinstance(raw, str):
+        it = _question_item(raw, 1, prefix)
+        return [it] if it else []
+    if isinstance(raw, dict):
+        for k in ("questions", "items", "tasks", "queries"):
+            if k in raw:
+                sub = _question_items(raw[k], prefix)
+                if sub:
+                    return sub
+        if any(k in raw for k in QUESTION_TEXT_KEYS + TEXT_KEYS):
+            it = _question_item(raw, 1, prefix)
+            return [it] if it else []
+        # {"Q1": "…", "Q2": "…"} 这种 id→问题文本的映射
+        mapped = []
+        for k, v in raw.items():
+            if isinstance(v, str) and v.strip():
+                mapped.append({"id": str(k), "question": v.strip(),
+                               "options": [], "kind": "question"})
+            elif isinstance(v, dict):
+                d = dict(v)
+                d.setdefault("id", str(k))
+                it = _question_item(d, len(mapped) + 1, prefix)
+                if it:
+                    mapped.append(it)
+        if mapped:
+            return mapped
+        it = _question_item(raw, 1, prefix)
+        return [it] if it else []
+    if isinstance(raw, list):
+        for i, item in enumerate(raw, 1):
+            it = _question_item(item, i, prefix)
+            if it:
+                out.append(it)
+    return out
+
+
+def _unique_question_ids(items, prefix="q"):
+    """给缺 id/重复 id 的问题补唯一编号；已有且唯一的 id 原样保留。"""
+    seen = set()
+    seq = 1
+    for it in items:
+        qid = str(it.get("id") or "").strip()
+        if not qid or qid in seen:
+            while ("%s%02d" % (prefix, seq)) in seen:
+                seq += 1
+            qid = "%s%02d" % (prefix, seq)
+            it["id"] = qid
+        seen.add(qid)
+    return items
+
+
+def _task_json_blocks(text):
+    """从 task.md 的 fenced code 块里找可解析 JSON（接口示例/契约常放这里）。"""
+    blocks = []
+    for raw in re.findall(r"```(?:json|JSON)?\s*\n(.*?)```", str(text or ""), re.S):
+        for cand in (raw.strip(), raw.strip().rstrip(";")):
+            try:
+                obj = json.loads(cand)
+            except Exception:
+                continue
+            if isinstance(obj, (dict, list)):
+                blocks.append(obj)
+            break
+    return blocks
+
+
+def _task_questions(text):
+    """只从 task.md 里显式的 Questions/Tasks/问题/任务 小节取问题，避免把题面里的
+    修辞性问句全当成 case 的问题。"""
+    out = []
+    seen = set()
+
+    def add(x, prefix="q"):
+        for it in _question_items(x, prefix):
+            key = re.sub(r"\s+", " ", it["question"]).strip().lower()
+            if key and key not in seen:
+                seen.add(key)
+                out.append(it)
+
+    for obj in _task_json_blocks(text):
+        if isinstance(obj, dict):
+            for k in ("questions", "tasks", "queries", "items"):
+                if k in obj:
+                    add(obj[k], "t")
+    lines = str(text or "").splitlines()
+    in_section = 0
+    for line in lines:
+        hm = re.match(r"^\s{0,3}(#{1,6})\s+(.+?)\s*#*\s*$", line)
+        if hm:
+            title = re.sub(r"[*_`]", "", hm.group(2)).strip().lower()
+            if re.match(r"^(?:questions?|tasks?|问题|任务|问题清单)(?:\s*[（(:：].*)?$", title):
+                in_section = len(hm.group(1))
+            elif in_section and len(hm.group(1)) <= in_section:
+                in_section = 0
+            continue
+        if not in_section:
+            continue
+        m = re.match(r"^\s*(?:\d+[.)、]|[-*+])\s+(.+)$", line)
+        cand = m.group(1).strip() if m else ""
+        if not cand and _looks_like_question(line.strip()):
+            cand = line.strip()
+        if not cand:
+            continue
+        cand = re.sub(r"^[\[(（]?\d+[\])）.\s、]+", "", cand).strip()
+        if cand and (m or cand.endswith("?") or cand.endswith("？")):
+            add(cand, "t")
+    return _unique_question_ids(out, "t")
+
+
+def _task_contract(text):
+    """从 task.md 里找输出契约：优先 fenced JSON，其次明确的 must contain 句子。
+
+    只认结构明确的东西；认不出返回 None。task.md 的具体说明仍会被记录，供执行
+    Agent 阅读，不会被 silently 丢弃。
+    """
+    blocks = _task_json_blocks(text)
+    for obj in blocks:
+        if not isinstance(obj, dict):
+            continue
+        if "output_contract" in obj:
+            return obj["output_contract"], "task.md/json/output_contract"
+        if "properties" in obj and (obj.get("type") in (None, "object") or "required" in obj):
+            return obj, "task.md/json/schema"
+        if "fields" in obj and ("required" in obj or "output" in str(obj.get("title", "")).lower()):
+            return obj, "task.md/json/schema"
+        if "fields" in obj:
+            return obj, "task.md/json/fields"
+    for line in str(text or "").splitlines():
+        if not re.search(r"(must contain|must include|required fields?|必须包含|必须包括|"
+                         r"输出字段|字段包括|字段有)", line, re.I):
+            continue
+        names = re.findall(r"`([^`]{1,60})`", line)
+        names += re.findall(r'"([A-Za-z_][A-Za-z0-9_\-]{1,40})"', line)
+        clean = []
+        for n in names:
+            n = n.strip().strip(".,;:，。；：")
+            if not n or len(n) > 40:
+                continue
+            if re.search(r"\.(json|md|py|txt|pdf|docx|pptx|xlsx)$", n, re.I):
+                continue
+            if n.lower() in ("result", "true", "false", "null", "must", "contain",
+                             "include", "required", "fields", "the"):
+                continue
+            if n not in clean:
+                clean.append(n)
+        if len(clean) >= 2:
+            return clean, "task.md/prose"
+    return None, None
+
+
+def _first_val(obj, keys, default=None):
+    for k in keys:
+        v = obj.get(k)
+        if v is not None and v != "":
+            return v
+    return default
+
+
+_CONTRACT_ALIASES = ("output_contract", "contract", "expected_outputs", "outputs_contract",
+                     "expected_output", "result_contract", "output_schema",
+                     "required_outputs", "contract_schema")
+
+
+def _find_contract(obj, depth=0):
+    """顶层找不到时，在 case 的嵌套对象里找 output_contract/contract。"""
+    if depth > 4:
+        return None
+    if isinstance(obj, dict):
+        for k in _CONTRACT_ALIASES:
+            v = obj.get(k)
+            if isinstance(v, (dict, list, str)) and v:
+                return v
+        for v in obj.values():
+            got = _find_contract(v, depth + 1)
+            if got is not None:
+                return got
+    elif isinstance(obj, list):
+        for v in obj[:8]:
+            got = _find_contract(v, depth + 1)
+            if got is not None:
+                return got
+    return None
+
+
 def _jobs_from(obj, base):
     """把任意形状的 case 结构摊平成任务列表。"""
     jobs, warnings = [], []
@@ -882,6 +1247,21 @@ def _jobs_from(obj, base):
         if isinstance(v, list) and v:
             items = v
             break
+        if isinstance(v, str) and v.strip() and k != "sources":
+            items = [{"path": v.strip()}]
+            break
+        if isinstance(v, dict) and v and k != "sources":
+            mapped = []
+            for name, val in v.items():
+                if isinstance(val, str) and val.strip():
+                    mapped.append({"id": name, "path": val.strip()})
+                elif isinstance(val, dict):
+                    d = dict(val)
+                    d.setdefault("id", name)
+                    mapped.append(d)
+            if mapped:
+                items = mapped
+                break
     if items is None and isinstance(obj, dict):
         items = [obj]
     for i, it in enumerate(items or []):
@@ -897,11 +1277,40 @@ def _jobs_from(obj, base):
             elif os.path.exists(os.path.join(base, "input", path)):
                 path = os.path.join(base, "input", path)
         text = _first(it, TEXT_KEYS)
+        if isinstance(path, (list, tuple)):
+            # 一个 material 条目给了多个文件时展开成多个任务
+            for k, p in enumerate(path):
+                sub = dict(it)
+                sub["path"] = p
+                sub["id"] = _first(it, ID_KEYS) or "paper%02d_%d" % (i + 1, k + 1)
+                sub["text"] = None
+                jobs2, w2 = _jobs_from(sub, base)
+                jobs += jobs2
+                warnings += w2
+            continue
+        if path and os.path.isdir(str(path)):
+            for k, fn in enumerate(sorted(os.listdir(path))):
+                cand = os.path.join(path, fn)
+                if os.path.isfile(cand) and os.path.splitext(fn)[1].lower() in READABLE_EXTS:
+                    sub = dict(it)
+                    sub["path"] = cand
+                    sub["text"] = None
+                    sub["id"] = (_first(it, ID_KEYS) or "paper%02d" % (i + 1)) + \
+                                 ("-%d" % (k + 1) if len(os.listdir(path)) > 1 else "")
+                    jobs2, w2 = _jobs_from(sub, base)
+                    jobs += jobs2
+                    warnings += w2
+            continue
+        if path and os.path.basename(str(path)).lower() in ("case.json", "task.md"):
+            warnings.append("ignored metadata file used as material: %s" % path)
+            continue
         if not path and not text:
             warnings.append("item %d has neither path nor text" % i)
             continue
         own = None
-        for k in CLAIM_KEYS:
+        # 每篇论文自己的待核验断言；问题/任务由顶层 questions 统一处理，
+        # 不在这里当成"论文断言"，否则同一问题会进两次流水线。
+        for k in CLAIM_LIST_KEYS:
             if isinstance(it.get(k), list):
                 own = _normalize_claims(it.get(k))
                 break
@@ -915,9 +1324,15 @@ def _jobs_from(obj, base):
 
 
 def load_case(path_or_dir):
-    """接受 case.json 路径或输入目录；返回 {case_id, jobs, external, warnings}。"""
+    """接受 case.json 路径或输入目录；返回统一后的案例信息。
+
+    除了旧字段 {case_id, jobs, external, warnings, output_contract}，还返回：
+    claims / questions / task / constraints / scope / glossary / language。
+    这些信息只影响契约填充和问题式输入；找不到就保持空，不抛异常。
+    """
     warnings = []
     path = path_or_dir
+    task_text = ""
     if os.path.isdir(path_or_dir):
         cand = os.path.join(path_or_dir, "case.json")
         if not os.path.exists(cand):
@@ -927,42 +1342,189 @@ def load_case(path_or_dir):
             raise RuntimeError("no json found under %s" % path_or_dir)
         path = cand
     base = os.path.dirname(os.path.abspath(path))
+    for tp in (os.path.join(base, "task.md"), os.path.join(base, "task.txt")):
+        if os.path.isfile(tp):
+            try:
+                task_text = read_text_any(tp)
+            except Exception as e:
+                warnings.append("cannot read %s: %s" % (os.path.basename(tp), e))
+            break
     with open(path, "r", encoding="utf-8-sig", errors="replace") as fh:
         try:
             obj = json.load(fh)
         except json.JSONDecodeError as e:
             fh.seek(0)
             raw = fh.read()
-            obj = {"text": raw}      # 不是合法 JSON：当成纯文本论文处理
+            obj = {}
             warnings.append("case file is not valid JSON (%s); treated as plain text" % e)
+            # 坏 JSON 时优先使用同目录里的真实材料；没有材料才把原始内容当文本。
+            jobs0 = find_papers(base)
+            if not jobs0:
+                jobs0 = [{"id": "case", "title": "", "authors": None, "year": None,
+                          "doi": None, "version": None, "path": None, "text": raw,
+                          "claims": None}]
+            jobs = jobs0
+            case_id = os.path.basename(base) or "case"
+            task_qs = _task_questions(task_text) if task_text else []
+            contract, contract_src = _task_contract(task_text) if task_text else (None, None)
+            if contract:
+                warnings.append("output_contract read from task.md")
+            return {"case_id": case_id, "jobs": jobs,
+                    "external": [q["question"] for q in task_qs],
+                    "warnings": warnings, "output_contract": contract,
+                    "claims": [], "questions": task_qs,
+                    "task": {"path": os.path.join(base, "task.md") if task_text else None,
+                             "text": task_text, "bytes": len(task_text),
+                             "questions": task_qs, "contract_source": contract_src},
+                    "constraints": [], "scope": [], "glossary": None,
+                    "language": {}, "case_id_raw": case_id, "instructions": []}
 
-    case_id = str(obj.get("case_id") or obj.get("id") or os.path.basename(base)) if isinstance(obj, dict) else "case"
-    jobs, w = _jobs_from(obj if isinstance(obj, dict) else {"papers": obj}, base)
+    if not isinstance(obj, dict):
+        obj = {"papers": obj}
+    case_id_raw = obj.get("case_id") or obj.get("id") or os.path.basename(base)
+    case_id = str(case_id_raw)
+    jobs, w = _jobs_from(obj, base)
     warnings += w
-    external = _normalize_claims(obj.get(CLAIM_KEYS[0]) if isinstance(obj, dict) else None)
-    for k in CLAIM_KEYS[1:]:
-        if not external and isinstance(obj, dict):
-            external = _normalize_claims(obj.get(k))
+
+    claims = []
+    for k in CLAIM_LIST_KEYS:
+        if obj.get(k):
+            claims += _normalize_claims(obj.get(k))
+            break
+    questions = []
+    seen_q = set()
+
+    def add_q(items):
+        for it in items:
+            key = re.sub(r"\s+", " ", it["question"]).strip().lower()
+            if key and key not in seen_q:
+                seen_q.add(key)
+                questions.append(it)
+
+    if obj.get("question"):
+        add_q(_question_items(obj.get("question"), "q"))
+    for k in ("questions", "queries", "task_questions", "question_list", "question_set"):
+        if obj.get(k):
+            add_q(_question_items(obj.get(k), "q"))
+    if obj.get("tasks"):
+        add_q(_question_items(obj.get("tasks"), "t"))
+    # `items` 有时是待核验断言、有时是问题；按内容分流，避免把问题当断言判。
+    items = obj.get("items")
+    if isinstance(items, list):
+        for it in items:
+            one = _question_item(it, len(questions) + 1, "q")
+            if one and _looks_like_question(one["question"]):
+                add_q([one])
+            else:
+                claims += _normalize_claims([it])
+    # JSON 里给出的 instruction/question 也可能是问题清单；只取明确的问句行。
+    for k in ("instruction", "instructions", "task_instruction", "prompt", "brief", "task"):
+        v = obj.get(k)
+        if isinstance(v, str) and ("?" in v or "？" in v):
+            for line in v.splitlines():
+                cand = re.sub(r"^\s*(?:\d+[.)、]|[-*+])\s*", "", line).strip()
+                if cand and _looks_like_question(cand):
+                    add_q(_question_items([cand], "q"))
+        elif isinstance(v, list):
+            add_q(_question_items(v, "t"))
+        elif isinstance(v, dict):
+            for qk in ("questions", "tasks", "queries", "items"):
+                if v.get(qk):
+                    add_q(_question_items(v.get(qk), "t"))
+
+    task_q = _task_questions(task_text) if task_text else []
+    add_q(task_q)
+    _unique_question_ids(questions, "q")
+    # 同一个问题可能在 case.json 和 task.md 各写一遍；按文本去重。
+    external = []
+    for c in claims:
+        if c not in external:
+            external.append(c)
+    for q in questions:
+        if q["question"] not in external:
+            external.append(q["question"])
+
     contract = None
-    if isinstance(obj, dict):
-        # 平台案例可能用 output_contract / contract / expected_outputs 三种写法之一。
-        for key in ("output_contract", "contract", "expected_outputs", "outputs_contract"):
-            if obj.get(key):
-                contract = obj[key]
-                break
-    return {"case_id": case_id, "jobs": jobs, "external": external,
-            "warnings": warnings, "output_contract": contract}
+    contract_src = None
+    for key in _CONTRACT_ALIASES:
+        if obj.get(key):
+            contract = obj[key]
+            contract_src = "case.json/" + key
+            break
+    if contract is None:
+        contract = _find_contract(obj)
+        if contract is not None:
+            contract_src = "case.json/nested"
+    task_contract, task_contract_src = \
+        _task_contract(task_text) if task_text else (None, None)
+    if contract is None and task_contract:
+        contract, contract_src = task_contract, task_contract_src
+        warnings.append("output_contract read from task.md (%s)" % (task_contract_src or "task.md"))
+
+    constraints = []
+    for k in CONSTRAINT_KEYS:
+        v = obj.get(k)
+        if isinstance(v, str) and v.strip():
+            constraints.append(v.strip())
+        elif isinstance(v, list):
+            constraints += [str(x) for x in v if str(x).strip()]
+    scope = []
+    for k in SCOPE_KEYS:
+        v = obj.get(k)
+        if isinstance(v, str) and v.strip():
+            scope.append(v.strip())
+        elif isinstance(v, list):
+            scope += [str(x) for x in v if str(x).strip()]
+    instructions = []
+    for k in ("instruction", "instructions", "task_instruction", "prompt", "brief",
+              "task_description", "task"):
+        v = obj.get(k)
+        if isinstance(v, str) and v.strip():
+            instructions.append(v.strip())
+        elif isinstance(v, list):
+            instructions += [str(x).strip() for x in v if str(x).strip()]
+        elif isinstance(v, dict):
+            for ik in ("instruction", "instructions", "prompt", "brief", "text"):
+                if isinstance(v.get(ik), str) and v.get(ik).strip():
+                    instructions.append(v.get(ik).strip())
+    lang = {}
+    for k in ("language", "lang", "source_language", "source_lang",
+              "target_language", "target_lang", "locale"):
+        if isinstance(obj.get(k), str) and obj.get(k).strip():
+            lang[k] = obj.get(k).strip()
+    glossary = obj.get("glossary") or obj.get("terms") or obj.get("term_map")
+    if not jobs:
+        # 平台案例可能只写 case.json，论文文件放在同目录或 /input；没有显式材料时扫描目录。
+        declared = any(k in obj for k in LIST_KEYS) or \
+                   any(k in obj for k in PATH_KEYS) or \
+                   any(k in obj for k in TEXT_KEYS)
+        if not declared:
+            jobs = find_papers(base)
+            if not jobs and os.path.isdir(os.path.join(base, "input")):
+                jobs = find_papers(os.path.join(base, "input"))
+            if jobs:
+                warnings.append("case listed no material; scanned input directory")
+
+    task = {"path": os.path.join(base, "task.md") if task_text else None,
+            "text": task_text, "bytes": len(task_text),
+            "questions": task_q, "contract_source": task_contract_src,
+            "contract_hint": task_contract}
+    return {"case_id": case_id, "case_id_raw": case_id_raw, "jobs": jobs,
+            "external": external, "warnings": warnings,
+            "output_contract": contract, "claims": claims, "questions": questions,
+            "task": task, "constraints": constraints, "scope": scope,
+            "glossary": glossary, "language": lang, "instructions": instructions}
 
 
 def find_papers(root):
-    """没有 case.json 时，扫目录里的 pdf/txt/md，每个文件一个任务。"""
+    """没有 case.json 时，扫目录里的文本/Office/PDF 材料，每个文件一个任务。"""
     jobs = []
     for name in sorted(os.listdir(root)):
         low = name.lower()
         if low == "task.md" or low.startswith("task"):   # 平台把题面放在 task.md，不能当论文
             continue
         p = os.path.join(root, name)
-        if os.path.isfile(p) and os.path.splitext(low)[1] in (".pdf", ".txt", ".md", ".docx"):
+        if os.path.isfile(p) and os.path.splitext(low)[1] in READABLE_EXTS:
             jobs.append({"id": os.path.splitext(name)[0], "title": "", "authors": None,
                          "year": None, "doi": None, "version": None, "path": p, "text": None})
     return jobs

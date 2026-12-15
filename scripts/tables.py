@@ -203,6 +203,47 @@ def bind(words, label, number):
     return None, None
 
 
+def lower_value_rows(pdf, page, terms=None, min_numbers=2, max_rows=60):
+    """表格行级体检：在答案涉及的行里找“某行数值低于另一行”的情况。
+
+    只作为内容红队的候选，不直接断言例外；跨栏/OCR 错位时宁可返回 None。
+    """
+    words = fonts.page_words(pdf, page)
+    if not words:
+        return None
+    terms = {str(t).lower() for t in (terms or []) if len(str(t)) >= 3}
+    rows = []
+    for row in rows_of(words):
+        cells = _cells(row)
+        if len(cells) < 3 or _numeric_ratio(cells) < 0.4:
+            continue
+        text = " ".join(cells)
+        if terms and not any(t in text.lower() for t in terms):
+            continue
+        nums = []
+        for cell in cells:
+            if not _is_num(cell):
+                continue
+            for m in re.finditer(r"[\d,]+(?:\.\d+)?", cell):
+                try:
+                    v = float(m.group(0).replace(",", ""))
+                except ValueError:
+                    continue
+                if v <= 1000:
+                    nums.append(v)
+        if len(nums) >= min_numbers:
+            rows.append((text[:180], nums))
+        if len(rows) >= max_rows:
+            break
+    for i, (ta, na) in enumerate(rows):
+        for tb, nb in rows[i + 1:]:
+            for a, b in zip(na, nb):
+                if a < b:
+                    return {"page": page, "lower_row": ta, "higher_row": tb,
+                            "lower": a, "higher": b}
+    return None
+
+
 def row_match(pdf, page, label, number):
     """label 与 number 是否同处一行（含唯一缩写匹配）。"""
     words = fonts.page_words(pdf, page)

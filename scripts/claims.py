@@ -10,14 +10,16 @@
 引用编号 [13]、公式序号 (2)、指数 10−9 之类不参与，避免把格式噪声当成事实冲突。
 """
 import json
+import math
 import os
 import os
 import re
+from collections import Counter
 
 import segments
 import units
 
-SENT = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9(“\"])|(?<=[。！？；])")
+SENT = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9(“\"∗†‡§])|(?<=[。！？；])")
 NUM_RE = re.compile(r"(?<![\w.])-?\d+(?:[.,]\d+)?(?:\s?%|×|x)?")
 CITE = re.compile(r"\[[0-9,\s–-]+\]")
 # 单独一个"无"多是构词（无腔、无偏压、无源），不能当否定；只认"无法/无明显/无响应"这类
@@ -651,7 +653,8 @@ QA_STOP = set("what which how when where who why whether does do did is are was 
               "device devices "
               "use used using uses achieve achieved achieves get gets obtain obtained require requires "
               "work works give gives show shows mean means happen happens make makes take takes "
-              "add adds added increase increases increased reduce reduces reduced".split())
+              "add adds added increase increases increased reduce reduces reduced "
+              "count counts claimed claim".split())
 QA_QWORDS = re.compile(r"\b(what|which|how many|how much|how long|how fast|how large|when|where|who|why|"
                        r"whether|does|do|did|is|are|was|were|can|could|should|will|would|has|have|had)\b", re.I)
 QA_NUMERIC = re.compile(r"\b(how many|how much|what percentage|what proportion|what fraction|what number|"
@@ -683,25 +686,95 @@ def _qa_match(q, x):
     return q == x or (len(q) >= 5 and q in x)
 
 
+_CJK_QSTOP = re.compile(
+    r"什么|如何|怎么|怎样|是否|哪些|哪个|哪里|多少|几个|请问|为什么|是谁|何时|"
+    r"这个|那个|这些|那些|探测器|器件|设备|装置|我们|本文|"
+    r"以及|然后|如果|因为|所以|可以|能够|需要|应当|应该|"
+    r"的|了|吗|呢|在|是|有|和|与|及|或|中|对|为|把|被|这|那|其")
+
+
+def _qa_cjk_terms(text):
+    """中文查询/句子词元：去疑问词/虚词后取 2-gram；没有词边界，二字符比单字稳。"""
+    cleaned = _CJK_QSTOP.sub(" ", str(text or ""))
+    out = []
+    for seg in re.findall(r"[\u4e00-\u9fff]+", cleaned):
+        if len(seg) == 1:
+            out.append(seg)
+        else:
+            out.extend(seg[i:i + 2] for i in range(len(seg) - 1))
+    return out
+
+
+def _qa_local_vector_scores(query_terms, docs_terms):
+    """本地 TF-IDF 向量余弦（词 + 中文 2-gram），纯标准库、无模型/网络。
+
+    这里返回的是 *词面向量*，不是语义 embedding；唯一用途是给问答候选句
+    一个可复现的向量相似度分量，不能替代翻译或跨语言语义模型。
+    """
+    if not query_terms or not docs_terms:
+        return [0.0] * len(docs_terms)
+    df = Counter()
+    for toks in docs_terms:
+        df.update(set(toks))
+    n = max(1, len(docs_terms))
+    idf = {t: math.log((n + 1) / (c + 1)) + 1.0 for t, c in df.items()}
+    qtf = Counter(query_terms)
+    qv = {t: v * idf.get(t, 1.0) for t, v in qtf.items()}
+    qn = math.sqrt(sum(v * v for v in qv.values())) or 1.0
+    out = []
+    for toks in docs_terms:
+        dv = {t: v * idf.get(t, 1.0) for t, v in Counter(toks).items()}
+        dn = math.sqrt(sum(v * v for v in dv.values())) or 1.0
+        small, big = (qv, dv) if len(qv) <= len(dv) else (dv, qv)
+        out.append(round(sum(v * big.get(t, 0.0) for t, v in small.items()) / (qn * dn), 4))
+    return out
+
+
+def _qa_embedding_scores(question, sentences):
+    """显式选择了 local/web embedding 时，用模型向量替换 TF-IDF 向量。
+
+    未选择或服务不可用时返回 (None, None)，调用方保留本地 TF-IDF；
+    因此默认运行无网络、无模型依赖。``retrieve`` 延迟导入以避免循环导入。
+    """
+    if not sentences:
+        return None, None
+    try:
+        import retrieve as _retrieve
+        backend = _retrieve.embedding_backend()
+        if not backend or backend == "tfidf":
+            return None, None
+        emb = _retrieve.embed_batch([question] + list(sentences))
+        if not emb:
+            return None, None
+        base = emb[0]
+        return [max(0.0, _retrieve._cos(base, e)) for e in emb[1:]], backend + "-embedding"
+    except Exception:
+        return None, None
+
+
 def answer_question(question, spans, max_sentences=400):
     """在全文句子里挑最能回答问题的句子。
 
-    返回 {sentence, span_id, page, section, score, cov, bigram, focus, focus_hit, numeric}。
+    返回 {sentence, span_id, page, section, score, cov, bigram, focus, focus_hit,
+    numeric, vector, vector_mode}。vector 是本地 TF-IDF/中文 2-gram 余弦，
+    只参与排序；不是语义 embedding，也不出网。
     2026-12-15：连字符数字-单位两侧一致（3-dB / 3 dB）、方向性词形匹配、跳过目录行、
     focus=查询最后一个实词（"3 dB bandwidth of the device" → bandwidth），由调用方门槛要求命中。
     """
     query = qa_query(question)
     tokens_q = [w for w in _qa_tokens(query) if w not in QA_STOP]
     qw = set(tokens_q)
-    cjk = re.findall(r"[\u4e00-\u9fff]{2,}", str(question or ""))
+    qc = set(_qa_cjk_terms(question))
     wants_num = bool(QA_NUMERIC.search(str(question or "")) or re.search(r"(多少|几|百分比|比例)", str(question or "")))
-    if not qw and not cjk:
+    if not qw and not qc:
         return None
-    focus = tokens_q[-1] if tokens_q else ""
-    best = None
+    focus_terms = ([tokens_q[-1]] if tokens_q else []) + \
+                  ([(list(_qa_cjk_terms(question)) or [""])[-1]] if qc else [])
+    focus = focus_terms[-1] if focus_terms else ""
+    candidates = []
     for u in spans[:max_sentences]:
         for sent in split_sentences(u["text"]):
-            if len(sent) < 25 or segments.is_caption(sent) or looks_citation(sent):
+            if len(sent) < (12 if qc else 25) or segments.is_caption(sent) or looks_citation(sent):
                 continue
             # 表格行（"52.0/28.0/44.5 51.3/..."）、目录行不是回答句
             if segments.has_numeric_run(sent) or segments.looks_like_toc(sent):
@@ -711,27 +784,63 @@ def answer_question(question, spans, max_sentences=400):
                 continue
             tokens_s = _qa_tokens(sent)
             sw = set(tokens_s)
-            if not qw:
-                continue
-            hits = sum(1 for q in qw if any(_qa_match(q, x) for x in sw))
+            scj = set(_qa_cjk_terms(sent))
+            hits_qw = sum(1 for q in qw if any(_qa_match(q, x) for x in sw))
+            hits_cjk = len(qc & scj)
+            hits = hits_qw + hits_cjk
             if hits == 0:
                 continue
-            cov = hits / float(len(qw))
+            total = len(qw) + len(qc)
+            cov = hits / float(total) if total else 0.0
             qb = {a + " " + b for a, b in zip(tokens_q, tokens_q[1:])}
             sb = {a + " " + b for a, b in zip(tokens_s, tokens_s[1:])}
-            bigram = (len(qb & sb) / float(len(qb))) if qb else 0.0
-            focus_hit = bool(focus) and any(_qa_match(focus, x) for x in sw)
-            sc = 0.55 * cov + 0.45 * bigram
-            if wants_num and salient_numbers(sent):
-                sc += 0.25
-            if re.search(r"\b(is|are|was|were|has|have|achiev\w*|uses?|use[sd]?|requires?|takes?)\b", sent, re.I):
-                sc += 0.05
-            if best is None or sc > best["score"]:
-                best = {"sentence": sent.strip(), "span_id": u.get("id"), "page": u.get("page"),
-                        "section": u.get("section"), "score": round(sc, 3),
-                        "cov": round(cov, 3), "bigram": round(bigram, 3),
-                        "focus": focus, "focus_hit": focus_hit,
-                        "numeric": bool(salient_numbers(sent))}
+            bg_en = (len(qb & sb) / float(len(qb))) if qb else 0.0
+            bg_cjk = (hits_cjk / float(len(qc))) if qc else 0.0
+            bigram = (bg_en + bg_cjk) / 2.0 if (qw and qc) else (bg_en if qw else bg_cjk)
+            focus_hit = any((_qa_match(f, x) for f in focus_terms for x in sw)) or \
+                        any(f in scj for f in focus_terms if f and not f.isascii())
+            candidates.append({"u": u, "sent": sent, "tokens_s": tokens_s, "scj": scj,
+                               "cov": cov, "bigram": bigram, "focus_hit": focus_hit})
+    if not candidates:
+        return None
+    # 本地向量：对通过过滤、且至少有一个词面命中的候选句建 TF-IDF 索引；
+    # 索引只在本次问题内计算，不依赖外部模型，不产生随机性。
+    q_terms = [w for w in tokens_q if w not in QA_STOP]
+    q_terms.extend(qc)
+    docs_terms = []
+    for c in candidates:
+        toks = [w for w in c["tokens_s"] if w not in QA_STOP]
+        toks.extend(c["scj"])
+        docs_terms.append(toks)
+    vectors = _qa_local_vector_scores(q_terms, docs_terms)
+    vector_mode = "local-tfidf"
+    emb_vectors, emb_mode = _qa_embedding_scores(question, [c["sent"] for c in candidates])
+    if emb_vectors is not None:
+        vectors, vector_mode = emb_vectors, emb_mode
+    best = None
+    for c, vec in zip(candidates, vectors):
+        sent = c["sent"]
+        # 数量型问题保留原来的覆盖/数字排序：向量会偏好"提到 GPT-3 和参数"
+        # 但数字更小的句子（例如 125M–13B），反而把 175B 的答案句挤下去。
+        sc = 0.55 * c["cov"] + 0.45 * c["bigram"]
+        if not wants_num:
+            sc += 0.10 * vec
+        if wants_num and salient_numbers(sent):
+            sc += 0.25
+        # 问句的重点词命中优先于“碰巧有很多数字”的句子；否则 focus 门槛
+        # 会把真正回答问题的句子挡在最高分句子后面。
+        if c["focus_hit"]:
+            sc += 0.12
+        if re.search(r"\b(is|are|was|were|has|have|achiev\w*|uses?|use[sd]?|requires?|takes?)\b", sent, re.I):
+            sc += 0.05
+        if best is None or sc > best["score"]:
+            u = c["u"]
+            best = {"sentence": sent.strip(), "span_id": u.get("id"), "page": u.get("page"),
+                    "section": u.get("section"), "score": round(sc, 3),
+                    "cov": round(c["cov"], 3), "bigram": round(c["bigram"], 3),
+                    "focus": focus, "focus_hit": c["focus_hit"],
+                    "numeric": bool(salient_numbers(sent)),
+                    "vector": round(vec, 3), "vector_mode": vector_mode}
     return best
 
 
@@ -744,11 +853,11 @@ def score_claim(s, section=""):
     # 带指标或结果动词的句子才是"关键结论"，优先留；堆引文的背景/相关工作句降权。
     if RESULT_METRIC.search(s):
         sc += 0.5
-    sc -= 0.4 * min(3, len(CITE_HINT.findall(s)))
+    sc -= 0.8 * min(3, len(CITE_HINT.findall(s)))
     if RESULTS_HINT.search(section or ""):
         sc += 0.5
     elif INTRO_HINT.search(section or ""):
-        sc -= 0.4
+        sc -= 0.6
     return round(sc, 3)
 
 
@@ -770,7 +879,36 @@ def best_overlap(claim, text):
 
 
 QUESTION = re.compile(r"^\s*(?:what|which|how|when|where|who|why|whether|does|do|did|is|are|"
-                          r"was|were|can|could|should|will|would|has|have|had)\b", re.I)
+                      r"was|were|can|could|should|will|would|has|have|had)\b", re.I)
+
+# 阅读任务里的祈使句/任务句（"Summarize the methods"、"Translate the abstract"）。
+# 它们和显式问句一样需要按任务处理，不能被当成"待核验的科学断言"去检索。
+TASK_VERB = re.compile(
+    r"^\s*(?:please\s+)?(?:summari[sz]e|list|extract|identify|describe|explain|"
+    r"compare|translate|verify|check|determine|report|give|provide|answer|write|"
+    r"find|state|calculate|compute|discuss|critique|elaborate|respond|"
+    r"read\s+and)(?=\s|[:：]|$)", re.I)
+TASK_CJK = re.compile(
+    r"^\s*(?:请)?(?:总结|概括|列出|提取|识别|描述|解释|比较|翻译|核验|检查|"
+    r"判断|回答|写出|给出|说明|找出|计算|分析|评价|讨论)")
+
+
+def task_kind(text):
+    """识别任务句的类型；翻译任务交给执行模型，并由脚本/模型复核译文。"""
+    t = str(text or "").strip()
+    if re.match(r"^(?:please\s+)?(?:translate|翻译|请翻译|译成|译为)", t, re.I):
+        return "translate"
+    if re.match(r"^(?:please\s+)?(?:summari[sz]e|总结|概括)", t, re.I):
+        return "summarize"
+    if re.match(r"^(?:please\s+)?(?:list|列出|列举)", t, re.I):
+        return "list"
+    if re.match(r"^(?:please\s+)?(?:extract|提取|抽取)", t, re.I):
+        return "extract"
+    if re.match(r"^(?:please\s+)?(?:verify|check|核验|检查)", t, re.I):
+        return "verify"
+    if TASK_VERB.match(t) or TASK_CJK.match(t):
+        return "task"
+    return ""
 
 
 LEAD_IN = re.compile(r"^(?:In particular|For example|For instance|However|Moreover|Here|Thus|"
@@ -828,6 +966,89 @@ def too_broad(text):
     return sorted(set(hits))
 
 
+UNIVERSAL_TEXT = re.compile(
+    r"\b(?:all|every|always|never|matches?\s+or\s+exceeds?|on[- ]par|"
+    r"across\s+all|all\s+(?:three|datasets?|tasks?|"
+    r"models?|systems?)|without\s+exception)\b", re.I)
+COMPARE_HINT = re.compile(r"(?:compared\s+(?:with|to)|vs\.?|versus)", re.I)
+EXCEPTION_ACK = re.compile(
+    r"\b(?:except|exception|although|however|but|whereas|unlike|below|lower\s+than|"
+    r"less\s+than|worse|underperform\w*|not\s+all|only\s+one|one\s+exception|"
+    r"fails?\s+to|does\s+not\s+exceed)\b", re.I)
+REVERSE_CONTRAST = re.compile(
+    r"\b(?:except|however|but|whereas|although|lower|below|less\s+than|"
+    r"not\s+all|contrary|surprisingly|only\s+on|fails?\s+to)\b", re.I)
+
+
+def _compare_numbers(part):
+    vals = []
+    # 只取带小数的指标，避免 GPT-3/Table 4/token 数把左右序列错位。
+    for m in re.finditer(r"(?<![\w.])(\d+\.\d+)(?![\d.]*[MBKkxT×])", part):
+        try:
+            vals.append(float(m.group(1)))
+        except Exception:
+            pass
+    return vals
+
+
+def universal_audit(text):
+    """给全称结论标出“原文/回答里同时出现更低数值”的风险；不自动改状态。"""
+    s = str(text or "")
+    u = UNIVERSAL_TEXT.search(s)
+    if not u:
+        return []
+    if EXCEPTION_ACK.search(s):
+        return []          # 答案已经显式写出例外/转折，红队不再重复报警
+    issues = []
+    for sent in split_sentences(s):
+        for m in COMPARE_HINT.finditer(sent):
+            left = _compare_numbers(sent[:m.start()])
+            right = _compare_numbers(sent[m.end():])
+            # 每个比较词只看紧邻左右两数，避免一个句子里多个 vs 造成错位。
+            if left and right and left[-1] < right[0]:
+                issues.append({
+                    "type": "universal_with_lower_value",
+                    "severity": "high",
+                    "phrase": u.group(0),
+                    "lower": left[-1],
+                    "higher": right[0],
+                    "detail": "全称结论附近出现一对比较数值，前者低于后者；检查是否遗漏例外。",
+                })
+                break
+            if issues:
+                break
+        if issues:
+            break
+    return issues
+
+
+def reverse_exception_audit(text, source_text, max_hits=3):
+    """反向检索：全称结论没有显式例外时，在原文找含转折/更低语义的候选句。"""
+    s = str(text or "")
+    if not UNIVERSAL_TEXT.search(s) or EXCEPTION_ACK.search(s):
+        return []
+    q = {w for w in _words(s) if w not in STOPC}
+    if len(q) < 2:
+        return []
+    hits = []
+    for sent in split_sentences(source_text or ""):
+        if not REVERSE_CONTRAST.search(sent):
+            continue
+        sw = {w for w in _words(sent) if w not in STOPC}
+        overlap = len(q & sw)
+        if overlap < 2:
+            continue
+        hits.append({
+            "type": "reverse_exception_candidate",
+            "severity": "warning",
+            "quote": sent.strip()[:320],
+            "overlap": overlap,
+        })
+        if len(hits) >= max_hits:
+            break
+    return hits
+
+
 RELATION_PATTERNS = [
     ("achieve", r"\b(?:achiev\w*|reach\w*|obtain\w*|attain\w*|record\w*)\b"),
     ("improve", r"\b(?:outperform\w*|surpass\w*|exceed\w*|improve\w*|better than|beats?|gains?\b)\b"),
@@ -869,10 +1090,16 @@ def is_question(text):
         return True
     if QUESTION.match(t):
         return True
+    if TASK_VERB.match(t) or TASK_CJK.match(t):
+        return True
     return bool(re.match(r"^(什么|如何|怎么|是否|哪|谁|何时|为什么|请问)", t))
 
 
-ATOM_SPLIT = re.compile(r";\s+|,\s+(?=(?:and|but|while|whereas)\b)|\s+(?=(?:and|but|while|whereas)\s+[A-Za-z])")
+ATOM_SPLIT = re.compile(
+    r";\s+|,\s+(?=(?:and|but|while|whereas)\b)|"
+    r",\s+(?:compared\s+(?:to|with))\s+|"
+    r"\s+(?:because|since|therefore|thus|hence|consequently)\s+|"
+    r"\s+(?=(?:and|but|while|whereas)\s+[A-Za-z])")
 
 
 def atoms(text):
@@ -1127,25 +1354,41 @@ def _explain(status, reason, checks):
     return bits
 
 
-CLAUSE_SPLIT = re.compile(r";\s+|,\s+(?:and|while|whereas|but|yet)\s+")
+CLAUSE_SPLIT = re.compile(
+    r";\s+|,\s+(?:and|while|whereas|but|yet)\s+|"
+    r",\s+(?:compared\s+(?:to|with))\s+|"
+    r"\s+(?:because|since|therefore|thus|hence|consequently)\s+")
 FINITE = re.compile(r"\b(is|are|was|were|has|have|had|can|could|may|might|"
                     r"connect\w*|contain\w*|provid\w*|produc\w*|obtain\w*|report\w*|describ\w*|"
                     r"comput\w*|encod\w*|decod\w*|feeds?|split\w*|takes?|keep\w*|forms?|"
                     r"includ\w*|measur\w*|defin\w*|propos\w*|adopt\w*|generat\w*|predict\w*|"
                     r"appl\w*|treat\w*|cover\w*|span\w*|involv\w*|depend\w*|correspond\w*|"
+                    r"took|takes?|taken|made|makes?|gave|gives?|given|"
+                    r"trained|trains?|evaluated|evaluates?|measured|measures?|"
+                    r"observed|observes?|found|finds?|led|leads?|provided|provides?|"
                     r"remain\w*|grow\w*|scal\w*|hold\w*|reach\w*|"
                     r"shows?|achiev\w*|requires?|reduc\w*|increas\w*|outperform\w*|uses?|used|"
-                    r"allow\w*|enabl\w*|perform\w*|equal\w*|yield\w*|exceed\w*|improv\w*)\b", re.I)
+                    r"allow\w*|enabl\w*|perform\w*|equal\w*|yield\w*|exceed\w*|improv\w*|"
+                    r"replac\w*|"
+                    r"vanish\w*|overtak\w*|surpass\w*|underperform\w*|differ\w*|vary|varies|"
+                    r"declin\w*|doubl\w*|halv\w*|compar\w*|correlat\w*)\b", re.I)
+LEAD_ADV = re.compile(
+    r"^(?:with|in|on|for|at|by|when|while|although|though|however|therefore|"
+    r"thus|as|after|before|during|through|using|given|compared\s+to|"
+    r"relative\s+to)\b[^,]{0,80},\s*", re.I)
 
 
 def _self_contained(clause):
     """子句能否独立成断言：够长、有谓语、以主语性成分开头。"""
     c = clause.strip()
+    lead = LEAD_ADV.match(c)
+    probe = c[lead.end():].strip() if lead else c
     if len(c) < 35:
         return False
-    if not FINITE.search(c):
+    if not FINITE.search(probe):
         return False
-    return bool(re.match(r"^(the|a|an|this|these|those|its|their|our|we|it|all|each|both|[A-Z])", c))
+    return bool(re.match(r"^(the|a|an|this|these|those|its|their|our|we|it|all|each|both|[A-Z])",
+                         probe))
 
 
 # 长句里的并列/转折：不带逗号的 "X and Y" 也常见，长句不拆就会变成 300 字符的"断言"。
@@ -1206,8 +1449,10 @@ def split_compound(sentence):
 
 
 # 列举句："达到 88.55%（ImageNet）、90.72%（ReaL）…" 一句话里塞了多个可分别核验的事实。
-LIST_ITEM = re.compile(r",\s+(?=[0-9])")
+LIST_ITEM = re.compile(r",\s+(?:and\s+)?(?=[0-9])")
 HEAD_NUM = re.compile(r"\d")
+METRIC_ITEM = re.compile(r"\d+(?:\.\d+)?\s*%|(?:\bF1\b)|(?:\baccuracy\b)|"
+                         r"(?:\berror\b)|(?:\bBLEU\b)|(?:\bROUGE\b)", re.I)
 
 
 def split_list_claims(sentence, min_prefix=20, max_items=4):
@@ -1238,8 +1483,12 @@ def split_list_claims(sentence, min_prefix=20, max_items=4):
         piece = sent[start:end].strip(" ,.;")
         if not HEAD_NUM.search(piece):
             continue
+        if re.fullmatch(r"\(?(?:19|20)\d{2}[a-z]?\)?", piece, re.I):
+            continue
         items.append((piece, start, end - 1))
     if len(items) < 2 or len(items) > max_items:
+        return []
+    if not any(METRIC_ITEM.search(piece) for piece, _s, _e in items):
         return []
     out = []
     head = prefix.strip().rstrip(",;:")
@@ -1248,18 +1497,191 @@ def split_list_claims(sentence, min_prefix=20, max_items=4):
     return out
 
 
-CONJ_SPLIT = re.compile(r"\s+(?:and|but|while|whereas)\s+", re.I)
+ENUM_HEAD = re.compile(r"(?i)(?:,\s*|\s+)(including|such\s+as|e\.g\.|for\s+example)\s+")
+
+
+def _split_top_level_items(text):
+    """按顶层逗号和 and 切列表；括号、方括号里的内容不切。"""
+    parts, start, depth, i = [], 0, 0, 0
+    n = len(text)
+    while i < n:
+        ch = text[i]
+        if ch in "([{":
+            depth += 1
+        elif ch in ")]}":
+            depth = max(0, depth - 1)
+        elif depth == 0 and ch == ",":
+            parts.append(text[start:i])
+            start = i + 1
+        elif depth == 0 and text[i:i + 5].lower() == " and ":
+            parts.append(text[start:i])
+            start = i + 5
+        i += 1
+    parts.append(text[start:])
+    return [p.strip(" ,;.") for p in parts if p.strip(" ,;.")]
+
+
+def split_including_list(sentence, max_items=4):
+    """拆 "..., including A, B and C" 里的并列结果，保留共同前缀。
+
+    只在括号外切；每一项必须含数字且不是纯引文年份。每条的 text 由
+    "共同前缀 + 原文列表项"组成，evidence 仍指向原句/原 span。
+    """
+    sent = sentence.strip()
+    if len(sent) < 80:
+        return []
+    m = ENUM_HEAD.search(sent)
+    if not m:
+        return []
+    head = sent[:m.end()].strip()
+    tail = sent[m.end():].strip()
+    if not head or not tail or not FINITE.search(head):
+        return []
+    if tail.count("(") != tail.count(")") or tail.count("[") != tail.count("]"):
+        return []
+    items = _split_top_level_items(tail)
+    if len(items) < 2 or len(items) > max_items:
+        return []
+    out = []
+    for item in items:
+        if len(item) < 12 or not re.search(r"\d", item):
+            return []
+        if re.fullmatch(r"\(?(?:19|20)\d{2}[a-z]?\)?", item, re.I):
+            return []
+        if not re.search(r"\d+(?:\.\d+)?\s*%|(?:\d+\.\d+)|(?:F1|BLEU|accuracy|error)", item, re.I):
+            return []
+        out.append((head + " " + item, m.end(), len(sent), head))
+    return out
+
+
+SHARED_AND = re.compile(r"\s+and\s+", re.I)
+
+
+def split_shared_predicate(sentence):
+    """拆共享主语/谓语的并列数值结果，如
+    'X outperforms A by +27.1% and B by 8.3%' / 'we use A (800M) and B (2.5B)'。
+    右侧缺少主语/谓语时，只从左侧原文前缀补齐；不新增事实。"""
+    sent = sentence.strip()
+    if len(sent) < 80:
+        return []
+    for m in SHARED_AND.finditer(sent):
+        if sent[:m.start()].count("(") != sent[:m.start()].count(")"):
+            continue
+        left = sent[:m.start()].strip(" ,;.")
+        right = sent[m.end():].strip(" ,;.")
+        if not left or not right or not re.search(r"\d", left) or not re.search(r"\d", right):
+            continue
+        if left.lower().startswith("both "):
+            continue                                  # Both X and Y 需要保留两个主体，交给 Agent
+        prefix = None
+        if re.match(r"^[+\-]?[\d]", right):
+            num = HEAD_NUM.search(left)
+            if num:
+                prefix = left[:num.start()].rstrip(" +-")
+        else:
+            fm = FINITE.search(left)
+            if fm:
+                prefix = left[:fm.end()].strip(" ,;")
+        if not prefix:
+            continue
+        right_claim = (prefix + " " + right).strip(" ,;.")
+        if not FINITE.search(right_claim) or len(right_claim) < 35:
+            continue
+        return [(left, 0, m.start(), None),
+                (right_claim, m.end(), len(sent), prefix)]
+    return []
+
+
+def _singular_verb(text):
+    """Both X and Y were/outperform -> 单主体 claim 时把常见复数谓语改成单数。"""
+    m = re.match(r"^([A-Za-z]+)(\b.*)$", text.strip())
+    if not m:
+        return text
+    forms = {
+        "outperform": "outperforms", "achieve": "achieves", "obtain": "obtains",
+        "reach": "reaches", "show": "shows", "use": "uses", "have": "has",
+        "are": "is", "were": "was", "require": "requires", "perform": "performs",
+        "exceed": "exceeds", "improve": "improves", "remain": "remains",
+    }
+    singular = forms.get(m.group(1).lower(), m.group(1))
+    return singular + m.group(2)
+
+
+def split_both_respective(sentence):
+    """拆 `Both X and Y outperform ... obtaining A% and B% respective ...`。"""
+    sent = sentence.strip()
+    m = re.match(r"^Both\s+([A-Za-z0-9_.-]+)\s+and\s+([A-Za-z0-9_.-]+)\s+(.+)$",
+                 sent, re.I)
+    if not m:
+        return []
+    rest = m.group(3)
+    if "respective" not in rest.lower():
+        return []
+    nums = re.findall(r"\d+(?:\.\d+)?\s*%", rest)
+    if len(nums) != 2:
+        return []
+    pair = re.search(r"(" + re.escape(nums[0]) + r")\s+and\s+" +
+                     re.escape(nums[1]), rest)
+    if not pair:
+        return []
+    r1 = (rest[:pair.start()] + nums[0] + rest[pair.end():])
+    r2 = (rest[:pair.start()] + nums[1] + rest[pair.end():])
+    r1 = _singular_verb(re.sub(r"\s+respective\b", "", r1, flags=re.I).strip())
+    r2 = _singular_verb(re.sub(r"\s+respective\b", "", r2, flags=re.I).strip())
+    c1 = (m.group(1) + " " + r1).strip(" ,;.")
+    c2 = (m.group(2) + " " + r2).strip(" ,;.")
+    if len(c1) < 35 or len(c2) < 35:
+        return []
+    # parts 只放原文确实存在的片段，供 verbatim-parts 校验；sing/plural 的词形变化
+    # 不改变“主体+数值”都在原文中的事实。
+    return [(c1, 0, len(sent), [m.group(1), "outperform", nums[0]]),
+            (c2, 0, len(sent), [m.group(2), "outperform", nums[1]])]
+
+
+NUMBERED_ITEM = re.compile(r"\((\d+)\)\s*")
+
+
+def split_numbered_list(sentence, max_items=6):
+    """拆 `... with (1) A (2) B (3) C` 这种编号流程/选项列表。"""
+    sent = sentence.strip()
+    hits = list(NUMBERED_ITEM.finditer(sent))
+    if len(hits) < 2 or len(hits) > max_items:
+        return []
+    nums = [int(m.group(1)) for m in hits]
+    if nums != list(range(1, len(hits) + 1)):
+        return []
+    prefix = sent[:hits[0].start()].strip(" ,;")
+    if len(prefix) < 20 or not FINITE.search(prefix):
+        return []
+    out = []
+    for i, m in enumerate(hits):
+        end = hits[i + 1].start() if i + 1 < len(hits) else len(sent)
+        item = sent[m.end():end].strip(" ,;.")
+        if len(item) < 8:
+            return []
+        out.append((prefix + " " + item, m.start(), end, prefix))
+    return out
+
+
+CONJ_SPLIT = re.compile(
+    r"\s+(?:and|but|while|whereas|because|since|therefore|thus|hence|consequently)\s+|"
+    r",\s+(?:compared\s+(?:to|with))\s+",
+    re.I)
 VERB_START = re.compile(r"^(?:achiev|reach|obtain|attain|record|yield|outperform|improv|reduc|increas|"
                         r"use|uses|used|appl|allow|enabl|perform|show|require|predict|generat|"
-                        r"represent|contain|includ|remain|appear|seem|become|offer|provide)\w*\b", re.I)
+                        r"represent|contain|includ|remain|appear|seem|become|offer|provide|"
+                        r"vanish|overtake|surpass|underperform|differ|vary|decline|double|"
+                        r"halve|compare|correlate)\w*\b", re.I)
 
 
 def _subject_of(clause):
     """取左半句的主语：第一个谓语动词之前的部分，2–10 词。"""
-    m = FINITE.search(clause)
+    lead = LEAD_ADV.match(str(clause).strip())
+    pos = lead.end() if lead else 0
+    m = FINITE.search(clause, pos)
     if not m:
         return None
-    subj = clause[:m.start()].strip(" ,;:")
+    subj = clause[pos:m.start()].strip(" ,;:")
     if not (2 <= len(subj.split()) <= 10) or not subj:
         return None
     if not re.match(r"^(the|a|an|this|these|those|its|their|our|we|it|all|each|both|[A-Z])", subj):
@@ -1350,15 +1772,43 @@ def extract_claims(units, max_claims=20, min_score=0.4):
         for sent in split_sentences(u["text"]):
             if not is_claim_like(sent) or looks_citation(sent) or SAMPLE_LABEL.match(sent):
                 continue
-            if unit_caption or segments.is_caption(sent) or segments.has_numeric_run(sent):
+            if unit_caption or segments.is_caption(sent) or (
+                    segments.has_numeric_run(sent) and not split_numbered_list(sent)):
                 continue
             if segments.looks_like_toc(sent):
                 continue
-            # 列举句拆分默认关闭：拼出来的断言不再是原文连续子串，逐字校验会把它判成
-            # numeric_mismatch/weak_support，反而像是"判错了"。需要时用环境变量打开。
-            # 列举句拆分默认关闭：实测会把引文年份/编号（2018)、(2016a)）误当成列举项，
-            # 拼出的断言语义破碎（"the equivalent of 2018) and clipped"），弊大于利。
-            list_items = split_list_claims(sent) if os.environ.get("NANOPUB_ATOMIC_LISTS") == "1" else []
+            # 列举句拆分：只接受含小数/百分数/F1 等指标项的列表，排除纯引文年份。
+            # 需要关闭时设置 NANOPUB_ATOMIC_LISTS=0。
+            enum_items = split_including_list(sent)
+            if enum_items:
+                for k, (text_i, st_i, en_i, _head) in enumerate(enum_items):
+                    sc = score_claim(text_i, u.get("section", ""))
+                    if sc < min_score:
+                        continue
+                    item = text_i[len(_head) + 1:] if text_i.startswith(_head + " ") else text_i
+                    cands.append({"text": text_i, "source_span": u["id"], "section": u.get("section"),
+                                  "clause_index": k, "clause_count": len(enum_items),
+                                  "atomic_of": sent, "clause_start": st_i, "clause_end": en_i,
+                                  "split_by": "including-list",
+                                  "parts": [_head.strip(" ,;:"), item],
+                                  "priority": sc + 0.04})
+                continue
+            numbered_items = split_numbered_list(sent)
+            if numbered_items:
+                for k, (text_i, st_i, en_i, _head) in enumerate(numbered_items):
+                    sc = score_claim(text_i, u.get("section", ""))
+                    if sc < min_score:
+                        continue
+                    item = (text_i[len(_head) + 1:]
+                            if text_i.startswith(_head + " ") else text_i)
+                    cands.append({"text": text_i, "source_span": u["id"], "section": u.get("section"),
+                                  "clause_index": k, "clause_count": len(numbered_items),
+                                  "atomic_of": sent, "clause_start": st_i, "clause_end": en_i,
+                                  "split_by": "numbered-list",
+                                  "parts": [_head.strip(" ,;:"), item],
+                                  "priority": sc + 0.60})
+                continue
+            list_items = split_list_claims(sent) if os.environ.get("NANOPUB_ATOMIC_LISTS", "1") != "0" else []
             if list_items:
                 for k, (text_i, st_i, en_i, _head) in enumerate(list_items):
                     sc = score_claim(text_i, u.get("section", ""))
@@ -1370,10 +1820,39 @@ def extract_claims(units, max_claims=20, min_score=0.4):
                                   "split_by": "list", "parts": [_head.strip(" ,;:"), sent[st_i:en_i].strip(" ,.;")],
                                   "priority": sc + 0.04})
                 continue
+            shared_items = split_shared_predicate(sent)
+            if shared_items:
+                for k, (text_i, st_i, en_i, _head) in enumerate(shared_items):
+                    sc = score_claim(text_i, u.get("section", ""))
+                    if sc < min_score:
+                        continue
+                    item = (text_i[len(_head) + 1:] if _head and text_i.startswith(_head + " ")
+                            else None)
+                    cands.append({"text": text_i, "source_span": u["id"], "section": u.get("section"),
+                                  "clause_index": k, "clause_count": len(shared_items),
+                                  "atomic_of": sent, "clause_start": st_i, "clause_end": en_i,
+                                  "split_by": "shared-predicate",
+                                  "parts": ([_head.strip(" ,;:"), item] if _head and item else None),
+                                  "priority": sc + 0.05})
+                continue
+            both_items = split_both_respective(sent)
+            if both_items:
+                for k, (text_i, st_i, en_i, _head) in enumerate(both_items):
+                    sc = score_claim(text_i, u.get("section", ""))
+                    if sc < min_score:
+                        continue
+                    cands.append({"text": text_i, "source_span": u["id"], "section": u.get("section"),
+                                  "clause_index": k, "clause_count": len(both_items),
+                                  "atomic_of": sent, "clause_start": st_i, "clause_end": en_i,
+                                  "split_by": "both-respective",
+                                  "parts": _head if isinstance(_head, list) else None,
+                                  "priority": sc + 0.06})
+                continue
             clauses = atomic_clauses(sent)
             for k, (s, parts_k, st_k, en_k) in enumerate(clauses):
                 first_c = re.match(r"[^A-Za-z\u4e00-\u9fff]*([A-Za-z\u4e00-\u9fff])", s)
-                if (first_c and first_c.group(1).islower()) or ACK_NOISE.search(s) or REPEAT_NOISE.search(s):
+                if ((first_c and first_c.group(1).islower() and not LEAD_ADV.match(s))
+                        or ACK_NOISE.search(s) or REPEAT_NOISE.search(s)):
                     continue                      # 拆出来的子句也要过同样的噪声闸（"it performs…"）
                 sc = score_claim(s, u.get("section", ""))
                 if sc < min_score:
