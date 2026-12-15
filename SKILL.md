@@ -250,7 +250,6 @@ python tests/case_adapter.py  # 输入的五种进入方式：PDF / 无 case.jso
 python tests/cjk.py           # 中文输入：句切、断言抽取、单位与数值判定
 python tests/case_multi.py    # 多论文案例：独立结果、按论文的断言、nanopub @id 不重复
 python tests/degenerate.py    # 空文件、无标点长文、纯数字、二进制垃圾
-python tests/units_logic.py   # 单位换算：等价写法与不等价写法
 python tests/conditions.py    # 数值条件缺失、转述他人工作
 python tests/escalate.py      # 七类提问、优先级、回答回填
 python tests/outline.py       # 标题候选筛选、页眉与刻度剔除、文献区截断

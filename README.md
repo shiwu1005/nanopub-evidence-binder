@@ -1,6 +1,6 @@
 # nanopub-evidence-binder
 
-公开仓库：<https://github.com/shiwu1005/nanopub-evidence-binder>（MIT 许可，标签 `v1.2` 为当前版本，`v1.0`/`v1.1` 为前两版；无需登录即可浏览与克隆：
+公开仓库：<https://github.com/shiwu1005/nanopub-evidence-binder>（MIT 许可，最新标签 `v2.5`，`v1.0`–`v1.2` 为早期版本；无需登录即可浏览与克隆：
 `git clone https://github.com/shiwu1005/nanopub-evidence-binder.git`）
 
 把论文结论拆成可判真假的断言，为每条断言绑定最小证据片段与锚点，导出可机器读取的
@@ -22,7 +22,7 @@ python scripts/run.py --corpus papers/ --out out/                       # 一批
 python scripts/run.py --corpus papers/ --claims claims.txt --out out/   # 一批论文，看哪条断言能找到依据
 ```
 
-输出：`result.json`（断言与证据）、`nanopubs.jsonld`（四段式）、`report.md`（人读复核表）、
+输出：`result.json`（断言与证据，含 `answers` / `atoms` / `evidence[].minimal_span`）、`nanopubs.jsonld`（四段式）、`report.md`（人读复核表）、
 `spans-*.jsonl`（带锚点的句组）；批量模式输出 `corpus.md`（表格）与 `corpus.json`（机器读）。
 每条判定附 `explain` 理由链（哪条规则触发、数值与词面重合各是多少），可直接贴进复核意见。
 
@@ -36,7 +36,8 @@ python tests/repeatability.py  # 同一输入三次运行的一致性
 python tests/cjk.py            # 中文输入
 python tests/case_multi.py     # 多论文案例
 python tests/degenerate.py     # 退化输入不崩
-python tests/units_logic.py    # 单位换算对照
+python tests/holdout_meta.py   # 留出集元数据回归（BERT/ResNet/BatchNorm）
+python tests/pdf_edge.py       # 扫描件/加密/截断 PDF 与坏 case.json
 python tests/conditions.py     # 条件与转述
 python tests/escalate.py       # 提问与回答回填
 python tests/outline.py        # 标题候选与文献区截断
@@ -68,7 +69,7 @@ python tests/run_all.py        # 一次跑完全部自检
 | `scripts/caseio.py` | 输入适配与来源元数据 |
 | `scripts/run.py` | 运行入口与导出 |
 | `scripts/baseline.py` | 无方法基线（只按词面重合判支持），用于量"使用增益" |
-| `tests/` | 16 个自检脚本、7 组标注（72 条，`tests/gold.json`）、5 份论文文本夹具 |
+| `tests/` | 17 个自检脚本、7 组标注（72 条，`tests/gold.json`）、5 份论文文本夹具 |
 | `EXAMPLES.md` | 三例实际输出（真实 PDF 页码 / 纯文本 / 证据不足），含可重跑命令 |
 | `EVIDENCE.md` | 评分维度 → 证据对照表，每条都指到可重跑的脚本 |
 | `BENCH.md` | 6 篇真实 arXiv PDF 的跑测：断言数、页锚点、判定分布、耗时 |
