@@ -356,7 +356,9 @@ def _contract_outputs(contract, claims, evidence, case_id, answers=None, questio
     """把案例声明的 output_contract 逐字段对上：能给的给值，给不了的写清楚为什么。"""
     if not contract:
         return {}
-    if isinstance(contract, (list, tuple)):
+    if isinstance(contract, str):
+        names = [x.strip() for x in re.split(r"[,\n;]+", contract) if x.strip()]
+    elif isinstance(contract, (list, tuple)):
         names = list(contract)
     elif isinstance(contract, dict):
         inner = contract.get("fields") or contract.get("required") or contract.get("properties")
@@ -368,6 +370,14 @@ def _contract_outputs(contract, claims, evidence, case_id, answers=None, questio
             names = list(contract.keys())
     else:
         names = []
+    # 字段也可以是对象：[{"name": "claims", "type": "array"}, ...]
+    norm = []
+    for n in names:
+        if isinstance(n, dict):
+            n = n.get("name") or n.get("key") or n.get("field") or n.get("id")
+        if n:
+            norm.append(str(n))
+    names = norm
     out = {}
     for name in names:
         key = str(name).lower()
@@ -385,7 +395,7 @@ def _contract_outputs(contract, claims, evidence, case_id, answers=None, questio
             out[str(name)] = evidence
         elif "nanopub" in key:
             out[str(name)] = "nanopubs.jsonld"
-        elif "question" in key:
+        elif "question" in key and ("file" in key or "path" in key):
             out[str(name)] = "questions.md"
         elif "report" in key or "summary" in key:
             out[str(name)] = "report.md"

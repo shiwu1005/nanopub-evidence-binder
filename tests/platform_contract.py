@@ -92,7 +92,7 @@ def digest_tree(path):
     return out
 
 
-def scenario(base, name, files, expect_warn=None):
+def scenario(base, name, files, expect_warn=None, expect_fields=None):
     work = os.path.join(base, name)
     ind = os.path.join(work, "input")
     outd = os.path.join(work, "output")
@@ -134,6 +134,11 @@ def scenario(base, name, files, expect_warn=None):
         problems.append("result.json unreadable: %s" % e)
     if expect_warn and not any(expect_warn in w for w in payload.get("warnings") or []):
         problems.append("expected warning %r missing" % expect_warn)
+    if expect_fields:
+        keys = set((payload.get("outputs") or {}).keys())
+        missing_fields = [f for f in expect_fields if f not in keys]
+        if missing_fields:
+            problems.append("contract fields missing in outputs: %s" % ",".join(missing_fields))
     if name == "with_task_md" and len(payload.get("papers") or []) != 1:
         problems.append("task.md was treated as a paper")
     if payload and os.path.exists(SCHEMA_PATH):
@@ -169,6 +174,20 @@ def main():
     results.append(scenario(base, "with_task_md",
                             {"task.md": "Extract claims from the paper.", "paper.txt": PAPER},
                             expect_warn="task.md found"))
+    # output_contract 的不同形态（平台可能下发对象数组、字符串或嵌套 fields）
+    for label, contract in (
+        ("contract_list_dicts", [{"name": "claims", "type": "array"}, {"name": "answers"}]),
+        ("contract_string", "claims, evidence, answers"),
+        ("contract_nested", {"fields": [{"name": "claims"}, {"name": "answers"}]}),
+        ("contract_dict", {"claims": "list of claims", "answers": "list of answers"}),
+    ):
+        cj = json.dumps({"case_id": label, "papers": [{"id": "p1", "path": "paper.txt"}],
+                         "output_contract": contract})
+        results.append(scenario(base, label, {"case.json": cj, "paper.txt": PAPER},
+                                expect_fields=["claims", "answers"]))
+    # papers 也可以直接是字符串路径
+    cj = json.dumps({"case_id": "papers_strings", "papers": ["paper.txt"]})
+    results.append(scenario(base, "papers_strings", {"case.json": cj, "paper.txt": PAPER}))
     _force_rmtree(base)
     bad = [r for r in results if r["problems"]]
     print(json.dumps({"ok": not bad, "results": results}, ensure_ascii=False, indent=2))

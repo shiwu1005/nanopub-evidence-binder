@@ -477,9 +477,10 @@
       "type": [
         "object",
         "array",
+        "string",
         "null"
       ],
-      "description": "案例声明的 output_contract 原样回显（没有则 null）。"
+      "description": "案例声明的 output_contract 原样回显（可以是对象、字段名数组或逗号分隔字符串；没有则 null）。"
     },
     "outputs": {
       "type": "object",

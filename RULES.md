@@ -998,7 +998,19 @@ Reference 截断正常（"cut references from page 18"，附录保留）。结�
 ## 2.13 交付物一致性核对（2026-12-15）
 
 - 自检：`python tests/run_all.py` → **17/17**（units_logic 已并入 smoke；holdout_meta、pdf_edge 在内）
-- 提交包：**49 个文件 / 816KB**；仓库 50 个（多一个 `.gitignore`，不入包）
-- 文档里过期的数字已一并改掉：EVIDENCE.md 的 16/16→17/17，SUBMISSION.md 的 729KB→816KB、
+- 提交包：**49 个文件 / 约 0.8MB**（以 preflight 实际输出为准）；仓库 50 个（多一个 `.gitignore`，不入包）
+- 文档里过期的数字已一并改掉：EVIDENCE.md 的 16/16→17/17，SUBMISSION.md 的 729KB→约 0.8MB、
   `find ... | wc -l` 的 50→49、测试数 16/16→17/17
 - 文档引用的仓库路径全部核对存在（`tests/evaluation.json`、`tests/mutation.json` 是运行时产物，不入库）
+
+
+## 2.14 case.json 形态兼容（2026-12-15）
+
+`output_contract` 实测支持以下形态：
+- 字段名数组 `["claims", "answers"]`
+- 字段对象数组 `[{"name": "claims", "type": "array"}, ...]`
+- 嵌套 `{"fields": [...]}`（fields 可为数组或对象映射）
+- 逗号分隔字符串 `"claims, evidence, answers"`
+- 键值对象 `{"claims": "说明", ...}`
+`papers` 也支持字符串数组（`["paper.txt"]`）与对象数组；字段缺失写进 `_not_produced`，不静默丢弃。
+`output_contract` 原样回显（字符串形态已加入 schema 允许类型）。
