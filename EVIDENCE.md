@@ -61,13 +61,13 @@
 | 输入缺字段 / 坏 JSON / 空目录 | 不崩，`errors[]` 记录原因，其余材料继续处理 | `tests/case_adapter.py`、`tests/platform_contract.py` |
 | 证据落在表格/图注 | 表格窗口单独处理，置信度上限 0.55 | `tests/mutation.py`、`RULES.md` 5.47 |
 | 断言找不到支撑 | 判 `insufficient`，写入 `questions.md` 供人工确认 | [EXAMPLES.md](./EXAMPLES.md) 例 3 |
-| 断言与证据冲突 | 报 `contradicted` 并给出冲突的数字/单位 | `tests/mutation.py`、`tests/units_logic.py` |
+| 断言与证据冲突 | 报 `contradicted` 并给出冲突的数字/单位 | `tests/mutation.py`、`tests/smoke.py`（units_checks） |
 | 重复运行 | 同一输入两次运行结果逐字节一致（时间戳除外） | `tests/repeatability.py` |
 | 长文与多论文 | 单篇 6 万字、多论文一次输入都能出独立结果 | `tests/case_multi.py` |
 
 真论文跑测（`BENCH.md`）：6 篇公开 arXiv 论文、120 条断言、120 条带页锚点、单篇 ≤2.1 秒、全部 `status=complete`；跨单栏/双栏、跨四个学科，同一套规则跑下来没有特例分支。
 
-自检合计：`python tests/run_all.py` → **16/16 通过**；本文件所有数字都由上述脚本当场产出。
+自检合计：`python tests/run_all.py` → **17/17 通过**；本文件所有数字都由上述脚本当场产出。
 
 ## 5. 生态贡献（10 分）
 

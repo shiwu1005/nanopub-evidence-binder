@@ -176,7 +176,7 @@ python scripts/run.py --input /input --out /app/output
 1. 表格列对齐：数字窗口能取到表格行，但窗口里没有列名，`96 layers` 这类断言最高只能到弱支持；
 2. 主语绑定：断言的主语与引文列举的对象不同时（SOI 作为另一类平台）判不出冲突；
 3. 官方固定案例上的实跑：输入适配已就绪，仍未在平台给的 3 个案例上跑过（本地只用模拟的 `case.json` 验过契约）。
-4. 公开仓库已建并推送（见文首链接与 `GITHUB_URL.txt`）；仓库内 50 个文本文件，与提交包一致。
+4. 公开仓库已建并推送（见文首链接与 `GITHUB_URL.txt`）；仓库内 50 个文件（提交包 49 个，另有 `.gitignore` 不入包）。
 
 ## 提交包的形式约束（平台预检口径）
 
@@ -186,12 +186,12 @@ python scripts/run.py --input /input --out /app/output
 - 7 组标注数据用 `.json`（对象数组）而不是 `.jsonl`；读取端 `segments.load_rows` 两种都吃，
   运行产物里的 `spans-*.jsonl` 不受影响（那是输出，不随包提交）；
 - `.gitignore` 只留在仓库里，不进提交包；
-- 提交包 = 仓库 `main` 除 `.gitignore` 外的 **49 个文件**，单个 ≤500KB、合计约 729KB（题面限 50 个 / 2MB）。
+- 提交包 = 仓库 `main` 除 `.gitignore` 外的 **49 个文件**，单个 ≤500KB、合计约 814KB（题面限 50 个 / 2MB）。
 
 ## 打包前自检（给复核的人）
 
 ```bash
-python tests/run_all.py      # 16/16
+python tests/run_all.py      # 17/17
 rm -f tests/evaluation.json tests/mutation.json   # 自检产物，已 gitignore，勿随包提交
-find . -type f -not -path './.git/*' -not -path '*/__pycache__/*' | wc -l   # 应为 50
+find . -type f -not -path './.git/*' -not -path '*/__pycache__/*' -not -name '.gitignore' | wc -l   # 应为 49
 ```

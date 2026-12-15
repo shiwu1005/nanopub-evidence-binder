@@ -218,7 +218,7 @@ TP 11、FP 1、TN 11、FN 1 → precision 0.917、recall 0.917、准确率 0.917
 
 ### 5.14.1 单位换算的标注结果
 
-新增 `tests/gold-units.json`（12 条）：6 条把论文里的量换成等价单位写法、6 条故意换错单位或量级。
+新增单位标注（12 条，后并入 `tests/gold.json`）：6 条把论文里的量换成等价单位写法、6 条故意换错单位或量级。
 判定分别应为 supported / not_supported。结果：真 6/6、假 6/6。
 
 七组合计 72 条：TP 33、FP 0、FN 1、TN 38 → precision 1.00、recall 0.97、准确率 0.986。
@@ -992,3 +992,12 @@ Reference 截断正常（"cut references from page 18"，附录保留）。结�
 长行不再清空已收集名单、前一行单人作者的前瞻、标题次行被当成人名（"Language Understanding"）、
 字距标题残留（"L ANGUAGE M ODELS"）。第三篇留出集 BatchNorm (1502.03167，作者块 name / email / name 交错)：标题正确，作者 2/2 正确；修掉了"邮箱行结束作者收集"的问题。DDPM (2006.11239，10.3MB) 与 Adam (1412.6980) 下载均被截断，已放弃删除，未计入。SAM (2304.02643) 15.6MB 下载 13% 后放弃。
 空行/机构穿插的作者区（InstructGPT、LoRA）仍按 §2.11 的处理。
+
+
+## 2.13 交付物一致性核对（2026-12-15）
+
+- 自检：`python tests/run_all.py` → **17/17**（units_logic 已并入 smoke；holdout_meta、pdf_edge 在内）
+- 提交包：**49 个文件 / 814KB**；仓库 50 个（多一个 `.gitignore`，不入包）
+- 文档里过期的数字已一并改掉：EVIDENCE.md 的 16/16→17/17，SUBMISSION.md 的 729KB→814KB、
+  `find ... | wc -l` 的 50→49、测试数 16/16→17/17
+- 文档引用的仓库路径全部核对存在（`tests/evaluation.json`、`tests/mutation.json` 是运行时产物，不入库）
