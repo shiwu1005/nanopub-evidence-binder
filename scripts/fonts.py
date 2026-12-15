@@ -342,7 +342,7 @@ def _fix_multi_heading_pages(blocks, heads, cache):
                 if h["y"] <= y + 2:
                     pick = h
             if pick:
-                b["section"] = pick["line"][:60]
+                b["section"] = clean_heading(pick["line"])[:60]
                 fixed += 1
     return fixed
 
@@ -361,7 +361,7 @@ def assign_sections(blocks, outline, pdf=None):
     for i, b in enumerate(blocks):
         sec = (b.get("section") or "").strip()
         if sec and sec.lower() != "front":
-            marks.append((i, sec))
+            marks.append((i, clean_heading(sec)))
     marks.sort()
 
     cursor = 0
@@ -380,7 +380,7 @@ def assign_sections(blocks, outline, pdf=None):
                 break
         if found is None:
             continue
-        marks.append((found, h["line"]))
+        marks.append((found, clean_heading(h["line"])))
         cursor = found + 1
 
     if not marks:
@@ -456,3 +456,12 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+def clean_heading(text):
+    """小节标题规整：合并字母级字距，全大写转 Title Case。"""
+    s = re.sub(r"\b([A-Z])\s+([A-Z]{2,})\b", r"\1\2", str(text or ""))
+    s = re.sub(r"\s{2,}", " ", s).strip()
+    if s and s.isupper():
+        s = s.title()
+    return s

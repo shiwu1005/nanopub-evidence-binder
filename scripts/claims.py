@@ -626,12 +626,23 @@ def is_claim_like(s):
     return bool(CLAIM_VERB.search(s))
 
 
+RESULT_METRIC = re.compile(
+    r"\b(achie\w*|reach\w*|obtain\w*|attain\w*|achiev\w*|record\w*|yield\w*|outperform\w*|"
+    r"improv\w*|reduc\w*|faster|better|higher|lower|accuracy|bleu|top-[15]|f1|precision|recall|"
+    r"perplexity|wer|state-of-the-art)\b|\d+(?:\.\d+)?\s*(?:%|×|x)\b", re.I)
+CITE_HINT = re.compile(r"et al\.|\((?:[^)]{0,24}?)(?:19|20)\d{2}[a-z]?(?:[;,][^)]*)?\)")
+
+
 def score_claim(s, section=""):
     sc = 0.6 * min(3, len(salient_numbers(s)))
     sc += 0.5 if re.search(r"\b(than|compared|versus|while|whereas|because|due to)\b"
                           r"|(相比|高于|低于|优于|倍|较|而非)", s, re.I) else 0
     sc += 0.3 if re.search(r"\b(state-of-the-art|significant|improv|outperform|reduc|faster)\b", s, re.I) else 0
     sc += 0.2 if not negated(s) else 0
+    # 带指标或结果动词的句子才是"关键结论"，优先留；堆引文的背景/相关工作句降权。
+    if RESULT_METRIC.search(s):
+        sc += 0.5
+    sc -= 0.4 * min(3, len(CITE_HINT.findall(s)))
     if RESULTS_HINT.search(section or ""):
         sc += 0.5
     elif INTRO_HINT.search(section or ""):
@@ -656,7 +667,7 @@ def best_overlap(claim, text):
     return round(best, 3)
 
 
-def judge(claim, ranked, taus=None, mode="assign"):
+def judge(claim, ranked, taus=None, mode="assign", parts=None):
     """ranked 为 None 或空时视为"没有找到证据"。"""
     t = dict(TAUS)
     t.update(taus or {})
@@ -686,15 +697,20 @@ def judge(claim, ranked, taus=None, mode="assign"):
     if mode == "extract":
         # 落地模式：断言逐字取自该 span，极性天然一致；数值仍需在原文中可见
         verbatim = _norm(claim) in _norm(ev_text)
+        # 列举句拆出来的断言是"主语前缀 + 数值分句"拼接，整体不是连续子串，
+        # 但每个 part 都逐字来自原文；按 parts 判定，绝不能把它当成没落地。
+        parts_ok = bool(parts) and all(_norm(p) in _norm(ev_text) for p in (parts or []))
         if missing:
             status, reason, conf = "numeric_mismatch", "numbers_not_in_source", 0.7
-        elif not verbatim:
-            status, reason, conf = "weak_support", "claim_not_verbatim_in_span", 0.45
-        else:
+        elif verbatim:
             status, reason, conf = "supported", "verbatim_source_sentence", 0.85
+        elif parts_ok:
+            status, reason, conf = "supported", "verbatim_parts_joined", 0.8
+        else:
+            status, reason, conf = "weak_support", "claim_not_verbatim_in_span", 0.45
         ck = {"numbers_missing": missing, "polarity_same": True,
               "unit_conflicts": [], "entity_missing": [], "overlap": top["lex"],
-              "margin": 0.0, "verbatim": verbatim,
+              "margin": 0.0, "verbatim": verbatim, "verbatim_parts": parts_ok,
               "attributed_elsewhere": attributed_elsewhere(claim)}
         return dict(status=status, reason=reason, confidence=conf, evidence=evidence,
                     checks=ck, explain=_explain(status, reason, ck))
@@ -963,6 +979,8 @@ def extract_claims(units, max_claims=20, min_score=0.4):
                 continue
             # 列举句拆分默认关闭：拼出来的断言不再是原文连续子串，逐字校验会把它判成
             # numeric_mismatch/weak_support，反而像是"判错了"。需要时用环境变量打开。
+            # 列举句拆分默认关闭：实测会把引文年份/编号（2018)、(2016a)）误当成列举项，
+            # 拼出的断言语义破碎（"the equivalent of 2018) and clipped"），弊大于利。
             list_items = split_list_claims(sent) if os.environ.get("NANOPUB_ATOMIC_LISTS") == "1" else []
             if list_items:
                 for k, (text_i, st_i, en_i, _head) in enumerate(list_items):
@@ -972,7 +990,7 @@ def extract_claims(units, max_claims=20, min_score=0.4):
                     cands.append({"text": text_i, "source_span": u["id"], "section": u.get("section"),
                                   "clause_index": k, "clause_count": len(list_items),
                                   "atomic_of": sent, "clause_start": st_i, "clause_end": en_i,
-                                  "split_by": "list",
+                                  "split_by": "list", "parts": [_head.strip(" ,;:"), sent[st_i:en_i].strip(" ,.;")],
                                   "priority": sc + 0.04})
                 continue
             clauses = split_compound(sent)

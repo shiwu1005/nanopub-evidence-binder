@@ -58,7 +58,7 @@ def judge_claims(texts, spans, taus, topk=3, mode="extract"):
                        "lex": round(len(_content_words(c["text"]) & _content_words(unit["text"])) /
                                     max(1, len(_content_words(c["text"]))), 3),
                        "score": 1.0}]
-            v = claimmod.judge(c["text"], ranked, taus, mode="extract")
+            v = claimmod.judge(c["text"], ranked, taus, mode="extract", parts=c.get("parts"))
             retrieval = retrieval or "source-window"
         else:
             ranked, m = retrieve.rank(c["text"], spans, topk=topk,
@@ -85,10 +85,16 @@ def judge_claims(texts, spans, taus, topk=3, mode="extract"):
                         trial["evidence"][0]["quote_expanded"] = True
                         v = trial
             v["self_evidence"] = bool(src and v["evidence"] and v["evidence"][0]["span_id"] == src)
-        rows.append({"claim_id": "c%03d" % i, "text": c["text"],
-                     "claim_marks": claimmod.annotate(c["text"]),
-                     "source_span": src, "section": c.get("section"),
-                     "attributed": bool((v.get("checks") or {}).get("attributed_elsewhere")), **v})
+        row = {"claim_id": "c%03d" % i, "text": c["text"],
+               "claim_marks": claimmod.annotate(c["text"]),
+               "source_span": src, "section": c.get("section"),
+               "attributed": bool((v.get("checks") or {}).get("attributed_elsewhere")), **v}
+        if c.get("parts"):
+            row["parts"] = c["parts"]
+        if c.get("atomic_of"):
+            row["atomic_of"] = c["atomic_of"]
+            row["split_by"] = c.get("split_by") or "clause"
+        rows.append(row)
     return rows, retrieval
 
 
