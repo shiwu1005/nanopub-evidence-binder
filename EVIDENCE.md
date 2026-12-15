@@ -8,8 +8,8 @@
 |---|---|---|
 | 任务完成度 15 | [EXAMPLES.md](./EXAMPLES.md) 三例（真实 PDF / 纯文本 / 证据不足） | 按文档里的命令重跑，比对 `result.json` |
 | 结果正确性 15 | 72 条人工标注：TP 33 / FP 0 / FN 1 / TN 38，P=1.000 R=0.971 Acc=0.986 | `python tests/evaluate.py` |
-| 结果完整性 5 | 每条断言带 `claim_id`/`status`/`confidence`/`evidence[]`/`checks`/`explain`；字段契约见 `schema/record.schema.json` | `python tests/platform_contract.py` |
-| 结果可核验性 5 | 证据带 `page` + `span_id` + `quote`；`provenance.anchor` 同步记录页与块号；导出四段式 | [EXAMPLES.md](./EXAMPLES.md) 例 1 |
+| 结果完整性 5 | 每条断言带 `claim_id`/`status`/`confidence`/`confidence_basis`/`evidence[]`（含 `minimal_span`）/`atoms`/`subject`-`relation`-`object`/`checks`/`explain`；顶层有 `answers`/`sources`/`uncertainty`；字段契约见 `schema/record.schema.json` | `python tests/platform_contract.py` |
+| 结果可核验性 5 | 证据带 `page` + `span_id` + `quote` + 最短充分片段 `minimal_span`（逐字子串）；`provenance.anchor` 同步记录页与块号；导出四段式 | [EXAMPLES.md](./EXAMPLES.md) 例 1 |
 
 `tests/evaluate.py` 的合计行原文：`TOTAL n=72  tp=33 fp=0 fn=1 tn=38  precision=1.00 recall=0.97 acc=0.986`；置信区间：`95% Wilson: precision [0.90, 1.00]  recall [0.85, 0.99]`。
 
@@ -82,4 +82,4 @@
 | 离线材料 | `tests/fixtures/`（5 篇公开论文摘录） |
 | 示例输出 | `EXAMPLES.md` |
 
-GitHub：<https://github.com/shiwu1005/nanopub-evidence-binder>（MIT，未登录即可读；`v2.0` 标签对应本次提交）。
+GitHub：<https://github.com/shiwu1005/nanopub-evidence-binder>（MIT，未登录即可读）。公开仓库当前标签为 `v2.5`；提交包对应的本轮提交在提交前推送，届时以 `main` 最新提交为准。

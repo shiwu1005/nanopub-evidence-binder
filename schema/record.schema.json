@@ -411,6 +411,10 @@
                     "string",
                     "null"
                   ]
+                },
+                "confidence_basis": {
+                  "type": "object",
+                  "description": "置信度依据：方法、状态规则、词面重合、缺数个数、极性、逐字校验与 margin。"
                 }
               }
             }
@@ -489,7 +493,18 @@
     },
     "uncertainty": {
       "type": "object",
-      "description": "不确定性的机器可读汇总：各判定状态计数、需人工确认的条数。"
+      "description": "不确定性的机器可读汇总：各判定状态计数、需人工确认的条数。",
+      "properties": {
+        "conflicts": {
+          "type": "array"
+        },
+        "unresolved": {
+          "type": "array"
+        },
+        "not_reported": {
+          "type": "string"
+        }
+      }
     },
     "output_contract": {
       "type": [

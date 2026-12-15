@@ -13,9 +13,9 @@ python scripts/run.py --text <paper>.pdf --paper-id <id> --out out/ --mode extra
 | 2010.11929 | An Image is Worth 16x16 Words: Transformers for Image Recognition at Scale | 3.6 MB | 20 | 20 | supported 20 | 1.59s | pdftotext |
 | 2103.00020 | Learning Transferable Visual Models From Natural Language Supervision | 6.5 MB | 20 | 20 | supported 20 | 1.96s | pdftotext |
 | 2106.09685 | LoRA: Low-rank Adaptation of Large Language Models | 1.5 MB | 20 | 20 | supported 20 | 1.89s | pdftotext |
-| 2210.03629 | Language Models Ra : Synergizing Reasoning and Acting in | 0.6 MB | 20 | 20 | supported 20 | 1.88s | pdftotext |
-| 2305.14314 | QLoRA: Efficient Finetuningof Quantized LLMs | 1.0 MB | 20 | 20 | supported 20 | 1.24s | pdftotext |
-| 2203.02155 | Training language models to follow instructions | 1.7 MB | 20 | 20 | supported 20 | 1.92s | pdftotext |
+| 2210.03629 | ReAct: Synergizing Reasoning and Acting in Language Models | 0.6 MB | 20 | 20 | supported 20 | 1.88s | pdftotext |
+| 2305.14314 | QLoRA: Efficient Finetuning of Quantized LLMs | 1.0 MB | 20 | 20 | supported 20 | 1.24s | pdftotext |
+| 2203.02155 | Training language models to follow instructions with human feedback | 1.7 MB | 20 | 20 | supported 20 | 1.92s | pdftotext |
 
 **合计**：6 篇、120 条断言、120 条带页锚点（100%）、单篇最长 1.96 秒、全部 `status = complete`。
 

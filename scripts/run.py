@@ -119,6 +119,17 @@ def judge_claims(texts, spans, taus, topk=3, mode="extract"):
         svo = claimmod.parse_svo(c["text"])
         if svo:
             row.update(svo)
+        ck2 = row.get("checks") or {}
+        row["confidence_basis"] = {
+            "method": "rules_v1",
+            "rule": row.get("reason"),
+            "score": row.get("confidence"),
+            "overlap": ck2.get("overlap"),
+            "numbers_missing": len(ck2.get("numbers_missing") or []),
+            "polarity_same": ck2.get("polarity_same"),
+            "verbatim": ck2.get("verbatim"),
+            "margin": ck2.get("margin"),
+        }
         if c.get("parts"):
             row["parts"] = c["parts"]
         if c.get("atomic_of"):
@@ -670,7 +681,21 @@ def main():
                "sources": sources,
                "uncertainty": {"by_status": by_status,
                                "needs_human": sum(1 for c0 in flat_claims
-                                                  if c0["status"] != "supported")},
+                                                  if c0["status"] != "supported"),
+                               "conflicts": [{"claim_id": c0.get("claim_id"),
+                                              "status": c0["status"],
+                                              "reason": c0.get("reason")}
+                                             for c0 in flat_claims
+                                             if c0["status"] in ("numeric_mismatch", "unit_mismatch",
+                                                                 "entity_mismatch", "direction_conflict",
+                                                                 "polarity_conflict")],
+                               "unresolved": [{"claim_id": c0.get("claim_id"),
+                                               "status": c0["status"],
+                                               "reason": c0.get("reason")}
+                                              for c0 in flat_claims
+                                              if c0["status"] in ("insufficient", "weak_support")],
+                               "not_reported": "status=insufficient 表示材料中未找到可支撑片段；"
+                                               "conflicts 表示材料与断言冲突；均为人工复核入口"},
                "answers": answers,
                "output_contract": contract,
                "outputs": _contract_outputs(contract, flat_claims, flat_evidence, case_id,

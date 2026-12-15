@@ -1030,3 +1030,14 @@ Reference 截断正常（"cut references from page 18"，附录保留）。结�
 `output_contract` 同义字段别名也补上了：`facts`/`findings`/`statements`/`relations`/`subject*` → claims；
 `anchors`/`locators`/`positions`/`provenance` → evidence；`qa`/`response*` → answers；
 `metadata`/`meta`/`paper(s)` → sources。未知字段仍写入 `_not_produced`。
+
+
+## 2.16 置信度依据与不确定性（2026-12-15）
+
+- 每条断言新增 `confidence_basis`：方法、状态规则（reason）、置信分、词面重合、缺数个数、极性、逐字校验、margin；
+  与 `checks`/`explain` 一起构成可复核的置信度依据。
+- 顶层 `uncertainty` 从原来的 `by_status`/`needs_human` 扩展为：`by_status`、`needs_human`、
+  `conflicts`（numeric/unit/entity/direction/polarity 五类冲突的 claim_id 与原因）、
+  `unresolved`（insufficient/weak_support 的 claim_id 与原因）、`not_reported` 说明。
+- 题面"未报告/无法判断/材料冲突分别说明"的落点：`insufficient` = 未找到支撑；
+  `conflicts` = 材料与断言冲突；`questions.md` 与 `meta_questions` = 需要人工回答的地方。
