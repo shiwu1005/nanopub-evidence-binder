@@ -990,5 +990,5 @@ Reference 截断正常（"cut references from page 18"，附录保留）。结�
 
 这轮由此修出的作者提取问题：无分隔符多人行拆分（BERT）、机构行后仍有作者（ResNet）、
 长行不再清空已收集名单、前一行单人作者的前瞻、标题次行被当成人名（"Language Understanding"）、
-字距标题残留（"L ANGUAGE M ODELS"）。采样：SAM（2304.02643）下载 15.6MB 只完成 13%，已放弃，未计入。
+字距标题残留（"L ANGUAGE M ODELS"）。第三篇留出集 BatchNorm (1502.03167，作者块 name / email / name 交错)：标题正确，作者 2/2 正确；修掉了"邮箱行结束作者收集"的问题。DDPM (2006.11239，10.3MB) 与 Adam (1412.6980) 下载均被截断，已放弃删除，未计入。SAM (2304.02643) 15.6MB 下载 13% 后放弃。
 空行/机构穿插的作者区（InstructGPT、LoRA）仍按 §2.11 的处理。

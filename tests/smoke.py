@@ -11,12 +11,35 @@ ROOT = os.path.dirname(HERE)
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
 
 import segments
+import units
 import run as runner
 
 STATUSES = {"supported", "weak_support", "numeric_mismatch", "unit_mismatch", "entity_mismatch",
             "direction_conflict", "polarity_conflict", "insufficient"}
 FIXTURE = os.path.join(HERE, "fixtures", "attention.txt")
 GOLD = os.path.join(HERE, "attention")
+
+
+def units_checks(failures):
+    """单位换算单测（原 tests/units_logic.py，合并以节省文件数）。"""
+    same = [("16 GHz", "16000 MHz"), ("1.55 um", "1550 nm"), ("6.1 mA/W", "6.1e-3 A/W"),
+            ("50 meV", "0.05 eV"), ("6x6 um", "36 um2"), ("3e8 m/s", "3 x 10^8 m/s"),
+            ("10 mW/cm2", "100 W/m2"), ("1.5e-3 A", "1.5 mA"), ("1.55 mm", "1.55 um"),
+            ("10 Gbit/s", "10000 Mbit/s")]
+    diff = [("16 GHz", "16000 kHz"), ("1.5 mA", "1.5 A"), ("60x60 um", "6x6 um"),
+            ("0.5 eV", "0.05 eV"), ("100 W/m2", "1 mW/cm2")]
+
+    def eq(a, b):
+        qa = [q for q in units.parse(a) if q["dim"]]
+        qb = [q for q in units.parse(b) if q["dim"]]
+        return bool(qa and qb) and any(units.equivalent(x, y) for x in qa for y in qb)
+
+    for a, b in same:
+        if not eq(a, b):
+            failures.append("units: should be equal %r vs %r" % (a, b))
+    for a, b in diff:
+        if eq(a, b):
+            failures.append("units: should differ %r vs %r" % (a, b))
 
 
 def check(records, mode, failures):
@@ -60,6 +83,8 @@ def main():
     tp = sum(1 for g in gold if g["expect"] == "supported" and preds.get(g["text"]) == "supported")
     fp = sum(1 for g in gold if g["expect"] != "supported" and preds.get(g["text"]) == "supported")
     fn = sum(1 for g in gold if g["expect"] == "supported" and preds.get(g["text"]) != "supported")
+
+    units_checks(failures)
 
     # 导出结构
     npub = runner.to_nanopubs(asg)

@@ -41,15 +41,34 @@ RESNET_TEXT = "\n".join([
 ])
 
 BERT_AUTHORS = ["Jacob Devlin", "Ming-Wei Chang", "Kenton Lee", "Kristina Toutanova"]
+
+BATCHNORM_TEXT = "\n".join([
+    "Batch Normalization: Accelerating Deep Network Training by",
+    "Reducing Internal Covariate Shift",
+    "Sergey Ioffe",
+    "Google Inc., sioffe@google.com",
+    "",
+    "Christian Szegedy",
+    "Google Inc., szegedy@google.com",
+    "",
+    "arXiv:1502.03167v3 [cs.LG] 2 Mar 2015",
+    "",
+    "Abstract",
+])
+
+BATCHNORM_AUTHORS = ["Sergey Ioffe", "Christian Szegedy"]
+
 RESNET_AUTHORS = ["Kaiming He", "Xiangyu Zhang", "Shaoqing Ren", "Jian Sun"]
 
 
 def main():
     fails = []
     titles = {"BERT": "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding",
-              "ResNet": "Deep Residual Learning for Image Recognition"}
+              "ResNet": "Deep Residual Learning for Image Recognition",
+              "BatchNorm": "Batch Normalization: Accelerating Deep Network Training by Reducing Internal Covariate Shift"}
     for name, text, expected in (("BERT", BERT_TEXT, BERT_AUTHORS),
-                                 ("ResNet", RESNET_TEXT, RESNET_AUTHORS)):
+                                 ("ResNet", RESNET_TEXT, RESNET_AUTHORS),
+                                 ("BatchNorm", BATCHNORM_TEXT, BATCHNORM_AUTHORS)):
         got, _partial = caseio.authors_from_head(text)
         got = caseio.filter_title_authors(got, titles[name])
         if got != expected:
@@ -64,12 +83,17 @@ def main():
     resnet_title = caseio.normalize_title(caseio.pick_title("", RESNET_TEXT), RESNET_TEXT)
     if resnet_title != "Deep Residual Learning for Image Recognition":
         fails.append("ResNet title: %r" % resnet_title)
+    bn_title = caseio.normalize_title(
+        caseio.pick_title("Batch Normalization: Accelerating Deep Network Training by Reducing Internal Covariate Shift",
+                          BATCHNORM_TEXT), BATCHNORM_TEXT)
+    if bn_title != "Batch Normalization: Accelerating Deep Network Training by Reducing Internal Covariate Shift":
+        fails.append("BatchNorm title: %r" % bn_title)
 
     if fails:
         for f in fails:
             print("FAIL:", f)
         return 1
-    print("ok: BERT 4 authors + title, ResNet 4 authors + title")
+    print("ok: BERT 4 authors, ResNet 4 authors, BatchNorm 2 authors; titles correct")
     return 0
 
 

@@ -399,8 +399,10 @@ def authors_from_head(text, max_authors=20):
             # 作者常常跨多行：向后看，能出姓名就并进来，遇到机构/摘要就停
             for nxt in lines[idx + 1: idx + 13]:
                 low = nxt.lower()
-                if "abstract" in low or "@" in nxt:
+                if "abstract" in low:
                     break
+                if "@" in nxt:
+                    continue
                 if re.search(r"(?i)\barxiv:|\bdoi:|\bpreprint\b", nxt) or re.match(r"^\d+\s", nxt):
                     continue
                 marked_n = AUTHOR_AFFIL.sub("|", nxt)
@@ -425,14 +427,16 @@ def authors_from_head(text, max_authors=20):
     for line in lines[:80]:
         if not line.strip():
             continue
+        low = line.lower()
+        if "abstract" in low:
+            break
+        if "@" in line:
+            continue                      # 邮箱行：作者块里常见（BatchNorm: name / email / name）
         if len(line) > 48:
             if len(collected) >= 2:
                 break
             collected = []
             continue
-        low = line.lower()
-        if "abstract" in low or "@" in line:
-            break
         if re.search(r"(?i)\barxiv:|\bdoi:|\bpreprint\b", line) or re.match(r"^\d+\s", line):
             continue                      # arXiv 元数据行可能插在作者中间（QLoRA）
         if any(w.lower().strip(".,") in INST_WORDS or w.lower().strip(".,") in AFFIL
