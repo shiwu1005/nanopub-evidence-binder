@@ -186,7 +186,7 @@ python scripts/run.py --input /input --out /app/output
 - 7 组标注数据用 `.json`（对象数组）而不是 `.jsonl`；读取端 `segments.load_rows` 两种都吃，
   运行产物里的 `spans-*.jsonl` 不受影响（那是输出，不随包提交）；
 - `.gitignore` 只留在仓库里，不进提交包；
-- 提交包 = 仓库 `main` 除 `.gitignore` 外的 **49 个文件**，单个 ≤500KB、合计约 814KB（题面限 50 个 / 2MB）。
+- 提交包 = 仓库 `main` 除 `.gitignore` 外的 **49 个文件**，单个 ≤500KB、合计约 816KB（题面限 50 个 / 2MB）。
 
 ## 打包前自检（给复核的人）
 

@@ -998,7 +998,7 @@ Reference 截断正常（"cut references from page 18"，附录保留）。结�
 ## 2.13 交付物一致性核对（2026-12-15）
 
 - 自检：`python tests/run_all.py` → **17/17**（units_logic 已并入 smoke；holdout_meta、pdf_edge 在内）
-- 提交包：**49 个文件 / 814KB**；仓库 50 个（多一个 `.gitignore`，不入包）
-- 文档里过期的数字已一并改掉：EVIDENCE.md 的 16/16→17/17，SUBMISSION.md 的 729KB→814KB、
+- 提交包：**49 个文件 / 816KB**；仓库 50 个（多一个 `.gitignore`，不入包）
+- 文档里过期的数字已一并改掉：EVIDENCE.md 的 16/16→17/17，SUBMISSION.md 的 729KB→816KB、
   `find ... | wc -l` 的 50→49、测试数 16/16→17/17
 - 文档引用的仓库路径全部核对存在（`tests/evaluation.json`、`tests/mutation.json` 是运行时产物，不入库）
