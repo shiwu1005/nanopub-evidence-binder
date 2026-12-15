@@ -913,3 +913,17 @@ poppler 的查找顺序（`caseio._find_poppler`）：PATH → 同名环境变�
 
 实测（6 篇 120 条）：62 条能给出更短窗口，平均长度是原引文的 0.79（约省 21%）；其余留空。
 `checks.minimal_span` 标明是否给出。
+
+
+## 2.8 异常输入的处置（2026-12-15 复核）
+
+| 输入 | 行为 | 说明 |
+|---|---|---|
+| 无文本层 PDF（扫描件） | `status=partial`、0 条断言、`warnings` 写明 "almost no extractable text" | 不再谎报 `complete` |
+| 坏 case.json（非法 JSON） | 当纯文本处理、`partial`、warning 写明解析错误 | 不崩 |
+| case 里的论文路径不存在 | `status=failed`、`errors[{kind:text_unavailable}]` | 逐条写清哪个文件读不到 |
+| case 里 papers 为空 | `status=failed`、`errors[{kind:no_papers}]` | 之前 errors 为空、只有 warnings，已补 |
+| 超长文本（62 万字符、重复 3000 段） | 0.71s 跑完、去重后 2 条断言 | 近重复合并生效，输出不爆炸 |
+| 不存在的 --input 目录 | argparse 直接报错退出（exit 2） | 不产生半成品 result.json |
+
+规则：**有论文但没有断言 ≠ complete**。`status=complete` 现在要求"有论文、无致命错误、且至少抽到一条断言"。

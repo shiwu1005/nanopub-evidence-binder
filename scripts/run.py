@@ -476,6 +476,9 @@ def main():
     used_ids = {}
     claim_seq = 0                              # 断言编号跨论文连续，保证案例内唯一
     errors = []
+    if not jobs:
+        errors.append({"paper": None, "kind": "no_papers",
+                       "detail": "case/input produced no readable paper entries"})
     for job in jobs:
         text = job.get("text")
         if not text:
@@ -627,7 +630,13 @@ def main():
     sources = [{"id": r0["paper"]["id"], "title": r0["paper"].get("title"),
                 "meta": r0["paper"].get("meta")} for r0 in records]
     answers = build_answers(flat_claims, all_questions)
-    status = "complete" if records and not errors else ("partial" if records else "failed")
+    # 有论文但一条断言都抽不出来（扫描件、纯图、坏输入）不能算 complete
+    if not records:
+        status = "failed"
+    elif errors or not flat_claims:
+        status = "partial"
+    else:
+        status = "complete"
     payload = {"case_id": case_id,
                "status": status,
                "input": input_label,
