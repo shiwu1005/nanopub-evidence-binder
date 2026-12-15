@@ -178,7 +178,7 @@ def report_md(record):
              "case `%s` · blocks %d · spans %d · claims %d · retrieval %s" % (
                  record["case_id"], record["stats"]["blocks"], record["stats"]["spans"],
                  record["stats"]["claims"], record["stats"]["retrieval_mode"]), "",
-             "| # | 状态 | 置信 | 关键标注 | 断言 | 证据 |", "|---|---|---|---|---|---|"]
+             "| # | 状态 | 置信 | 关键标注 | 断言 | 页码 | 证据 | 最小片段 |", "|---|---|---|---|---|---|---|---|"]
     for r in record["claims"]:
         ev = r["evidence"][0] if r["evidence"] else {}
         txt = r["text"].replace("|", "/")[:86]
@@ -187,9 +187,13 @@ def report_md(record):
         for k in key:
             if k not in seen:
                 seen.add(k); keys.append(k)
-        lines.append("| %s | %s | %.2f | %s | %s | %s |" % (
+        ms = ev.get("minimal_span") or {}
+        ms_text = (ms.get("text") or "-").replace("|", "/")[:60]
+        lines.append("| %s | %s | %.2f | %s | %s | %s | %s | %s |" % (
             r["claim_id"], r["status"], r["confidence"],
-            "、".join(keys[:3]) or "-", txt, ev.get("span_id", "-")))
+            "、".join(keys[:3]) or "-", txt,
+            ev.get("page") if ev.get("page") is not None else "-",
+            ev.get("span_id", "-"), ms_text))
     need = sum(1 for r in record["claims"] if r.get("review_needed"))
     lines += ["", "状态计数：`%s`" % json.dumps(record["stats"]["by_status"], ensure_ascii=False),
               "需人工复核：%d / %d 条（`review_needed=true`）" % (need, len(record["claims"])), ""]
