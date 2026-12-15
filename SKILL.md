@@ -185,6 +185,49 @@ PDF 输入时，`result.json` 里每篇论文带 `outline`：先按纯文本挑�
 比较方向相反（`faster` vs `slower`）、否定极性不同。
 每条断言必须带 `evidence[0].span_id` 与引文；没有证据时状态为 `insufficient`，不得编造锚点。
 
+## 字段字典（`result.json`）
+
+顶层：
+
+| 字段 | 类型 | 含义 |
+|---|---|---|
+| `case_id` | string | 案例标识（来自 `case.json` 的 `case_id`/`id`，否则取目录名） |
+| `status` | string | `complete` / `partial` / `failed`；有论文、无致命错误且至少 1 条断言才是 complete |
+| `input` | string | 输入来源标签（文件、目录或 case） |
+| `generated_at` | string | 生成时间（UTC，ISO 8601） |
+| `warnings[]` / `errors[]` | array | 告警与错误；错误形如 `{paper, kind, detail}`（如 `text_unavailable`、`no_papers`） |
+| `papers[]` | array | 每篇论文的记录（见下） |
+| `sources[]` | array | `{id, title, meta}`：论文 id、标题与元数据 |
+| `uncertainty` | object | `by_status`、`needs_human`、`conflicts[]`、`unresolved[]`、`not_reported` |
+| `answers[]` | array | 回答视图：`{id, question, answer, status, confidence, page, span_id, section, reason}` |
+| `output_contract` | object/array/string | 案例契约原样回显 |
+| `outputs` | object | 逐契约字段的值；给不了的字段列入 `_not_produced` |
+| `stats` | object | `{papers, claims, questions, meta_questions, elapsed_s}` |
+
+每篇论文 `papers[]`：`paper{id, title, meta{id,title,authors,year,doi,version,source,missing,text_extractor}}`、
+`claims[]`、`stats`、`outline`（PDF 标题/文献区）、`questions[]`（自动生成的待答问题）。
+
+每条断言 `claims[]`：
+
+| 字段 | 类型 | 含义 |
+|---|---|---|
+| `claim_id` | string | 断言标识（`c001`…） |
+| `text` | string | 断言原文（extract 模式逐字取自原文） |
+| `status` / `reason` / `confidence` | string/string/number | 判定结果与置信度 |
+| `confidence_basis` | object | `{method, rule, score, overlap, numbers_missing, polarity_same, verbatim, margin}` |
+| `subject` / `relation` / `object` | string/null | 启发式主体-关系-对象（原句子串） |
+| `relation_type` | string/null | 15 类受控关系类型之一 |
+| `evidence[]` | array | 见下 |
+| `checks` | object | `numbers_missing[]`、`polarity_same`、`unit_conflicts[]`、`entity_missing[]`、`overlap`、`margin`、`verbatim`、`verbatim_parts`、`minimal_span`、`attributed_elsewhere`、`too_broad[]` |
+| `claim_marks[]` | array | 数字/型号/方向/否定标注：`{type, text, start, end}` |
+| `atoms[]` | array | 复合断言的原子视图 `{text, start, end}`（可能为空） |
+| `source_span` / `section` / `attributed` | string/string/bool | 来源句组、章节、是否转述他人 |
+| `review_needed` | bool | 是否需要人工复核（可能缺省） |
+
+每条证据 `evidence[]`：`span_id`、`page`、`section`、`quote`、`quote` 逐字原文的 `marked`/`marks`、
+`span_text`（所属句组全文）、检索分 `score`/`vec`/`lex`、`table_window`、`minimal_span{text,start,end}` 与 `minimal_of`。
+`confidence_basis` 与 `checks` 解释"为什么是这个置信度"；`explain[]` 给出规则命中链。
+
 ## 拿不准就问人
 
 判定层判不了的，不硬给结论，也不悄悄降级，而是写成一条人能回答的问题。七类触发规则：

@@ -73,13 +73,13 @@
 
 | 可复用材料 | 文件 |
 |---|---|
-| 用法与接口 | `SKILL.md`（何时用、怎么调、输入输出、失败处理） |
+| 用法与接口 | `SKILL.md`（何时用、怎么调、输入输出、失败处理，含完整「字段字典」表） |
 | 抽取与判定规则 | `RULES.md`（阈值、七项检查、受控词表、失效模式） |
 | 覆盖状态 | `COVERAGE.md`（74 种论文形态 × 覆盖/部分/未覆盖） |
 | 字段契约 | `schema/record.schema.json` |
 | 受控词表 | `scripts/lexicon.json` |
 | 标注数据 | `tests/gold.json`（7 组 72 条，可直接复用做评测） |
 | 离线材料 | `tests/fixtures/`（5 篇公开论文摘录） |
-| 示例输出 | `EXAMPLES.md` |
+| 示例输出 | `EXAMPLES.md`（三例 + 20 条断言样例集，每行带页码/最短片段/主体-关系-类型） |
 
 GitHub：<https://github.com/shiwu1005/nanopub-evidence-binder>（MIT，未登录即可读）。公开仓库当前标签为 `v2.5`；提交包对应的本轮提交在提交前推送，届时以 `main` 最新提交为准。

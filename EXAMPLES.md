@@ -139,3 +139,38 @@ python scripts/run.py --text tests/fixtures/vit-excerpt.txt --paper-id arXiv:201
 ```
 
 产物：`result.json`（含 `answers`/`atoms`/`evidence[].minimal_span`）、`report.md`（带页码与最小片段）、`nanopubs.jsonld`（四段式）、`spans-*.jsonl`（块与句锚点）、`questions.md`。
+
+
+## 20 条断言样例集（arXiv:1706.03762，真实运行）
+
+输入为 Transformer 论文 PDF（2215244 字节，SHA-256 `bdfaa68d8984f0dc02beaca527b76f207d99b666d31d1da728ee0728182df697`）；命令：
+
+```bash
+python scripts/run.py --text arXiv-1706.03762.pdf --paper-id arXiv:1706.03762 \
+    --title "Attention Is All You Need" --out out/ --mode extract --max-claims 20
+```
+
+| # | 状态 | 页码 | 断言（截断） | 主体 / 关系 / 类型 | 最短证据片段（截断） |
+|---|---|---|---|---|---|
+| c001 | `supported` | 1 | On the WMT 2014 English-to-French translation task, our model e… | train | On the WMT 2014 English-to-French translation… |
+| c002 | `supported` | 8 | On the WMT 2014 English-to-French translation task, our big mod… | On the WMT 2014 English-to-French translation… | On the WMT 2014 English-to-French translation… |
+| c003 | `supported` | 1 | Our model achieves 28.4 BLEU on the WMT 2014 Englishto-German t… | Our model / achieves / achieve | Our model achieves 28.4 BLEU on the WMT 2014 … |
+| c004 | `supported` | 9 | While single-head attention is 0.9 BLEU worse than the best set… | While single-head attention / is 0.9 / proper… | - |
+| c005 | `supported` | 10 | For translation tasks, the Transformer can be trained significa… | For translation tasks, the Transformer / can … | the Transformer can be trained significantly … |
+| c006 | `supported` | 9 | We used a vocabulary of 16K tokens for the WSJ only setting and… | We / used / use | - |
+| c007 | `supported` | 9 | We performed only a small number of experiments to select the d… | We / performed | We performed only a small number of experimen… |
+| c008 | `supported` | 10 | In contrast to RNN sequence-to-sequence models [37], the Transf… | to RNN sequence-to-sequence models [37], the … | the Transformer outperforms the BerkeleyParse… |
+| c009 | `supported` | 10 | On both WMT 2014 English-to-German and WMT 2014 English-to-Fren… | On both WMT 2014 English-to-German and WMT 20… | - |
+| c010 | `supported` | 7 | For English-French, we used the significantly larger WMT 2014 E… | For English-French, we / used / use | we used the significantly larger WMT 2014 Eng… |
+| c011 | `supported` | 2 | Recent work has achieved significant improvements in computatio… | Recent work / has achieved / achieve | Recent work has achieved significant improvem… |
+| c012 | `supported` | 2 | In the Transformer this is reduced to a constant number of oper… | In the Transformer this / is reduced / reduce | albeit at the cost of reduced effective resol… |
+| c013 | `supported` | 9 | Furthermore, RNN sequence-to-sequence models have not been able… | Furthermore, RNN sequence-to-sequence models … | RNN sequence-to-sequence models have not been… |
+| c014 | `supported` | 9 | We also trained it in a semi-supervised setting, using the larg… | use | - |
+| c015 | `supported` | 13 | process more difficult process more difficult registration or o… | property | - |
+| c016 | `supported` | 1 | Lukasz and Aidan spent countless long days designing various pa… | propose | - |
+| c017 | `supported` | 1 | at Google Brain. ‡ Work performed while at Google Research. | at Google Brain. ‡ Work / performed | greatly improving results and massively accel… |
+| c018 | `supported` | 2 | also improving model performance in case of the latter. | also / improving | while also improving model performance in cas… |
+| c019 | `supported` | 1 | Experiments on two machine translation tasks show these models … | Experiments on two machine translation tasks … | - |
+| c020 | `supported` | 2 | The Transformer allows for significantly more parallelization a… | The Transformer / allows | - |
+
+完整 20 条（含 checks、confidence_basis、atoms、evidence 全文）在 `result.json` 的 `papers[0].claims`。本样例用于展示字段与粒度，不是平台正式案例结果。
