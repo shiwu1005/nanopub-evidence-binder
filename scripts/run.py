@@ -119,6 +119,9 @@ def judge_claims(texts, spans, taus, topk=3, mode="extract"):
         svo = claimmod.parse_svo(c["text"])
         if svo:
             row.update(svo)
+        row["relation_type"] = claimmod.relation_type(row.get("relation") or "", c["text"])
+        row["checks"] = dict(row.get("checks") or {})
+        row["checks"]["too_broad"] = claimmod.too_broad(c["text"])
         ck2 = row.get("checks") or {}
         row["confidence_basis"] = {
             "method": "rules_v1",

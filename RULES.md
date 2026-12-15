@@ -1041,3 +1041,25 @@ Reference 截断正常（"cut references from page 18"，附录保留）。结�
   `unresolved`（insufficient/weak_support 的 claim_id 与原因）、`not_reported` 说明。
 - 题面"未报告/无法判断/材料冲突分别说明"的落点：`insufficient` = 未找到支撑；
   `conflicts` = 材料与断言冲突；`questions.md` 与 `meta_questions` = 需要人工回答的地方。
+
+
+## 2.17 受控关系类型与"断言过宽"（2026-12-15）
+
+**受控关系词表**：每条断言按 `relation`（或整句）映射到一个固定类型（`relation_type`）：
+achieve / improve / reduce / increase / compare / use / propose / evaluate / report / define /
+require / train / generate / contain / property。映射不到写 null，不硬凑；识别不了的关系仍可在
+原来的 `relation` 里看到。六篇 120 条断言的分布：
+achieve 14、improve 13、use 13、property 42、compare 4、train 4、report 3、reduce 3、contain 2、
+require 1、propose 1、evaluate 1、null 19。
+
+**断言过宽**：`checks.too_broad` 给出绝对化词（all/every/always/never/none/any/entire/...）；
+有范围限定（in this study / for all ... / our / the proposed ...）时不算；只标人工复核，
+**不改状态**（原文原话里出现 all 不一定是错）。六篇基准里 1 条被标。
+
+## 2.18 去重与合并规则（2026-12-15）
+
+- 逐字去重：取 `re.sub(r"\W+","",text.lower())[:80]` 作 key，相同即丢；
+- 近重复：词集合 Jaccard ≥ 0.85 即视为同一结论（如 "best open 13B model" 与 "previous best 13B model"），
+  保留优先级更高的那条；
+- 合并：`atoms` 只做视图不改断言；同为 list 拆分出的同义片段不重复产出；`--max-claims` 上限在去重后生效；
+- 同一篇论文在 case 中出现两次时，`paper.id` 自动加后缀，nanopub `@id` 不重复。

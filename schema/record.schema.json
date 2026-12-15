@@ -357,6 +357,13 @@
                     },
                     "verbatim": {
                       "type": "boolean"
+                    },
+                    "too_broad": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "疑似过宽的绝对化词（需人工复核；不改状态）。"
                     }
                   }
                 },
@@ -415,6 +422,13 @@
                 "confidence_basis": {
                   "type": "object",
                   "description": "置信度依据：方法、状态规则、词面重合、缺数个数、极性、逐字校验与 margin。"
+                },
+                "relation_type": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "受控关系类型（achieve/improve/reduce/increase/compare/use/propose/evaluate/report/define/require/train/generate/contain/property 或 null）。"
                 }
               }
             }

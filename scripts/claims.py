@@ -769,6 +769,60 @@ def parse_svo(text):
     return {"subject": " ".join(words), "relation": relation, "object": obj[:300] or None}
 
 
+BROAD_RE = re.compile(r"\b(all|every|everyone|always|never|none|any|entire|completely|"
+                      r"universally|invariably|necessarily|everywhere|anything|everything|"
+                      r"without exception)\b", re.I)
+SCOPE_RE = re.compile(r"\b(in this|in our|on this|on the|for the|for this|within|among|"
+                      r"across|the proposed|this study|this paper|our|"
+                      r"(?:for|in|on|across|over|at|within|throughout)\s+(?:all|every|each))\b", re.I)
+
+
+def too_broad(text):
+    """疑似"断言过宽"：出现全称/绝对化词，且没有范围限定词与数字限定。
+
+    只给出需要人工复核的标记，不改判定状态（避免把"all existing systems"这类原文原话误杀）。
+    """
+    t = str(text or "")
+    hits = [m.group(0).lower() for m in BROAD_RE.finditer(t)]
+    if not hits:
+        return []
+    if SCOPE_RE.search(t):
+        return []          # 有范围限定（in this study / for the ...）就不算过宽；数字本身不是范围限定
+    return sorted(set(hits))
+
+
+RELATION_PATTERNS = [
+    ("achieve", r"\b(?:achiev\w*|reach\w*|obtain\w*|attain\w*|record\w*)\b"),
+    ("improve", r"\b(?:outperform\w*|surpass\w*|exceed\w*|improve\w*|better than|beats?|gains?\b)\b"),
+    ("reduce", r"\b(?:reduc\w*|decreas\w*|lower\w*|fewer|less\b|shrink\w*|cut\w*)\b"),
+    ("increase", r"\b(?:increas\w*|rais\w*|higher|grow\w*|boost\w*)\b"),
+    ("compare", r"\b(?:compar\w*|versus|vs\.?|than|while|whereas)\b"),
+    ("use", r"\b(?:us(?:e|es|ed|ing)|utiliz\w*|employ\w*|appl\w*|adopt\w*)\b"),
+    ("propose", r"\b(?:propos\w*|introduc\w*|present\w*|develop\w*|design\w*)\b"),
+    ("evaluate", r"\b(?:evaluat\w*|measur\w*|test(?:s|ed|ing)?|assess\w*|benchmark\w*)\b"),
+    ("report", r"\b(?:report\w*|show\w*|find\w*|observ\w*|demonstrat\w*|reveal\w*)\b"),
+    ("define", r"\b(?:defin\w*|represent\w*|denot\w*|describ\w*)\b"),
+    ("require", r"\b(?:requir\w*|need\w*|depend\w*|necessitat\w*)\b"),
+    ("train", r"\b(?:train\w*|finetun\w*|pre-?train\w*)\b"),
+    ("generate", r"\b(?:generat\w*|produc\w*|predict\w*|yield\w*|output\w*)\b"),
+    ("contain", r"\b(?:contain\w*|includ\w*|consist\w*|compris\w*)\b"),
+    ("property", r"\b(?:is|are|was|were|has|have|had|remain\w*|stay\w*|keep\w*)\b"),
+]
+RELATION_TYPES = [name for name, _pat in RELATION_PATTERNS]
+
+
+def relation_type(relation, claim=""):
+    """受控关系类型：把自由文本 relation（或整句）映射到固定词表之一；映射不到返回 None。"""
+    for name, pat in RELATION_PATTERNS:
+        if re.search(pat, str(relation or ""), re.I):
+            return name
+    if not relation and claim:
+        for name, pat in RELATION_PATTERNS:
+            if re.search(pat, str(claim), re.I):
+                return name
+    return None
+
+
 def is_question(text):
     """问题式输入：问号结尾，或以疑问词开头（中文以"什么/如何/是否/哪"等开头）。"""
     t = str(text or "").strip()

@@ -147,6 +147,8 @@ PDF 走系统 `pdftotext -enc UTF-8`（**不要加 `-layout`**）：默认模式
 - `uncertainty`：各判定状态计数，以及需要人工确认的条数；
 - `evidence[].minimal_span`：覆盖全部关键数字且实词覆盖 ≥65% 的最短逐字窗口（带偏移），不足则留空；
 - `subject` / `relation` / `object`：断言的主体-关系-对象（启发式、均为原句子串）；
+- `relation_type`：受控关系类型（achieve/improve/reduce/... 15 类，映射不到为 null）；
+- `checks.too_broad`：疑似过宽的绝对化词（只标复核，不改状态）；
 - `atoms`：复合断言的原子视图——`[{text, start, end}]`，按分号/对偶连词切成逐字子句（带偏移）；
 - `answers`：回答视图——每条断言/问题给出 `question`、`answer`（证据句）、`status`、`confidence`、`page`、`span_id`；
   `output_contract` 里出现 `answer(s)` 字段时直接从它取值，不再落到 `_not_produced`；

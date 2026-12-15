@@ -11,6 +11,7 @@ ROOT = os.path.dirname(HERE)
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
 
 import segments
+import claims
 import units
 import run as runner
 
@@ -18,6 +19,20 @@ STATUSES = {"supported", "weak_support", "numeric_mismatch", "unit_mismatch", "e
             "direction_conflict", "polarity_conflict", "insufficient"}
 FIXTURE = os.path.join(HERE, "fixtures", "attention.txt")
 GOLD = os.path.join(HERE, "attention")
+
+
+def meta_checks(failures):
+    """过宽检测与受控关系词表（2026-12-15 新增字段）。"""
+    if not claims.too_broad("All methods always work correctly."):
+        failures.append("too_broad: absolute claim without scope not flagged")
+    if claims.too_broad("In this study, all five models improved."):
+        failures.append("too_broad: scoped claim should not be flagged")
+    if claims.relation_type("achieves") != "achieve":
+        failures.append("relation_type: achieve")
+    if claims.relation_type("can reduce") != "reduce":
+        failures.append("relation_type: reduce")
+    if claims.relation_type("is") != "property":
+        failures.append("relation_type: property")
 
 
 def units_checks(failures):
@@ -85,6 +100,7 @@ def main():
     fn = sum(1 for g in gold if g["expect"] == "supported" and preds.get(g["text"]) != "supported")
 
     units_checks(failures)
+    meta_checks(failures)
 
     # 导出结构
     npub = runner.to_nanopubs(asg)
