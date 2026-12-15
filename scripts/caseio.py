@@ -542,10 +542,57 @@ def title_quality(t):
     return score
 
 
+def _ls_collapse(line):
+    """行内字距：'R E A C T' -> 'REACT'，'L ANGUAGE' -> 'LANGUAGE'（字距风格行才做）。"""
+    s = re.sub(r"\s+", " ", str(line or "")).strip()
+    singles = re.findall(r"(?<![A-Za-z])[A-Z](?![A-Za-z])", s)
+    if len(singles) < 2:
+        return s
+    s = re.sub(r"\b(?:[A-Z](?: [A-Z])*)\b", lambda m: m.group(0).replace(" ", ""), s)
+    s = re.sub(r"\b([A-Z]) ([A-Z]{2,})\b", r"\1\2", s)
+    return re.sub(r"\s+([,;:.!?])", r"\1", s)
+
+
+def _title_tokens(t):
+    return {w.lower().strip(":,.;()") for w in re.findall(r"[A-Za-z][A-Za-z-]*", str(t or ""))
+            if len(w) > 1}
+
+
+def _text_title_for(font, text):
+    """字体层标题受损时，用正文行候选按与字体层标题的 token 重合度挑选。"""
+    ft = _title_tokens(font)
+    if not ft:
+        return ""
+    lines = [re.sub(r"\s+", " ", dehyphenate(l)).strip() for l in (text or "").splitlines()[:40]]
+    cands = []
+    for i in range(len(lines)):
+        for span in (2, 1):
+            if span == 2:
+                if i + 1 >= len(lines):
+                    continue
+                cand = fix_spacing((_ls_collapse(lines[i]) + " " + _ls_collapse(lines[i + 1])).strip())
+            else:
+                cand = fix_spacing(_ls_collapse(lines[i]))
+            cand = re.sub(r"\s+([,;:.!?])", r"\1", cand)
+            if title_quality(cand):
+                cands.append(cand)
+    best, best_key = "", (0.0, 0)
+    for c in cands:
+        overlap = len(ft & _title_tokens(c)) / float(len(ft))
+        key = (overlap, title_quality(c))
+        if overlap >= 0.6 and key > best_key:
+            best, best_key = c, key
+    return best
+
+
 def pick_title(font_title, text):
-    """字体层标题优先；不合格再按正文行序取第一个合格的。"""
+    """字体层标题优先；不合格再按正文行序取第一个合格的；受损时按重合度挑正文候选。"""
     for cand in [fix_spacing(dehyphenate(font_title))]:
         if title_quality(cand):
+            if re.search(r"\s:", cand):
+                alt = _text_title_for(cand, text)
+                if alt:
+                    return alt
             return cand
     for line in (text or "").splitlines()[:40]:
         cand = re.sub(r"\s+", " ", dehyphenate(line)).strip()
@@ -593,6 +640,17 @@ def normalize_title(title, text=""):
     if len(wt) >= 4 and [w.lower() for w in wt[-2:]] == [w.lower() for w in wt[-4:-2]]:
         wt = wt[:-2]
     t = " ".join(wt)
+
+    # 粘连词修补：字体层常把词间空格吞掉（"Finetuningof"）。只在标题里做，
+    # 且只认较长的停用词后缀，避免 Vision -> Visi on 这类误切。
+    split2 = []
+    for w in t.split():
+        m = re.match(r"^([A-Za-z]{4,}?)(of|the|and|for|from|with|by)$", w, re.I)
+        if m:
+            split2.extend([m.group(1), m.group(2)])
+        else:
+            split2.append(w)
+    t = " ".join(split2)
 
     # 兜底：标题里单词平均长度过短（字体层丢了大量字符）时，用正文首个成句的短行
     words = t.split()

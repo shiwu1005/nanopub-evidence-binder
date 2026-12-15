@@ -945,3 +945,17 @@ GPT-4 技术报告（arXiv:2303.08774，5.2MB、100 页、约 10.6 万字符）�
 
 Reference 截断正常（"cut references from page 18"，附录保留）。结论：百页级 PDF 在 900s 单次预算内毫无压力；
 若平台没有 poppler，内置解析器也能跑，只是慢约 15 倍。
+
+
+## 2.10 标题修复（2026-12-15）
+
+六篇基准标题里最后两处字体层损坏已修：
+
+- **QLoRA** `Finetuningof` → `Finetuning of`：`normalize_title` 只在标题里把"长词 + 较长停用词后缀"
+  拆开（of/the/and/for/from/with/by），不认识的后缀不切（避免 Vision → Visi on）。
+- **ReAct** 字体层标题 `Language Models Ra : ...`：先判定受损（冒号前有空格），再从正文行候选取，
+  候选用行内字距合并（`R E A C T` → `REACT`）并允许相邻两行拼接；只接受与字体层标题
+  token 重合 ≥0.6 的候选，否则宁可保留原样（之前不设门槛时曾错选成正文里的 WebShop 句子）。
+
+结果：6/6 篇标题正确（`ReAct: Synergizing Reasoning and Acting in Language Models`、
+`QLoRA: Efficient Finetuning of Quantized LLMs`），120 条断言与判定无回归。
